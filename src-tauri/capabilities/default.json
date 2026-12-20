@@ -1,6 +1,6 @@
 {
   "identifier": "default",
   "description": "Overlay events and signed application updates",
-  "windows": ["overlay"],
+  "windows": ["overlay","launcher"],
   "permissions": ["core:default", "updater:allow-check", "updater:allow-download", "updater:allow-install"]
 }

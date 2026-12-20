@@ -10,8 +10,9 @@
   let height = $state(0);
   let viewport = $state({w: window.innerWidth, h: window.innerHeight});
   const place = $derived(layout[id]);
-  const left = $derived(Math.max(0, Math.min(place.x, viewport.w - width * settings.scale)));
-  const top = $derived(Math.max(0, Math.min(place.y, viewport.h - height * settings.scale)));
+  const scale = $derived(place.scale ?? settings.scale);
+  const left = $derived(Math.max(0, Math.min(place.x, viewport.w - width * scale)));
+  const top = $derived(Math.max(0, Math.min(place.y, viewport.h - height * scale)));
 
   function down(e: PointerEvent) {
     if (!edit || (e.target as HTMLElement).closest("button")) return;
@@ -21,8 +22,8 @@
   function move(e: PointerEvent) {
     if (!grab) return;
     const clamp = (v: number, max: number) => Math.round(Math.min(Math.max(v, 0), Math.max(max, 0)));
-    layout[id].x = clamp(e.clientX - grab.dx, window.innerWidth - width * settings.scale);
-    layout[id].y = clamp(e.clientY - grab.dy, window.innerHeight - height * settings.scale);
+    layout[id].x = clamp(e.clientX - grab.dx, window.innerWidth - width * scale);
+    layout[id].y = clamp(e.clientY - grab.dy, window.innerHeight - height * scale);
   }
   function up() {
     if (!grab) return;
@@ -38,8 +39,10 @@
     bind:offsetWidth={width}
     bind:offsetHeight={height}
     class="widget"
+    data-widget={id}
     class:edit
-    style="left:{left}px; top:{top}px; transform-origin:top left; transform:scale({settings.scale}); background:rgba(12,15,20,{settings.opacity/100})"
+    data-theme={place.theme}
+    style="left:{left}px; top:{top}px; transform-origin:top left; transform:scale({scale}); background:rgba(var(--surface,12,15,20),{(place.opacity ?? settings.opacity)/100})"
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
@@ -55,6 +58,7 @@
 
 <style>
   .widget {
+    backdrop-filter:blur(9px);
     position: absolute; background: var(--bg); border: 1px solid var(--line);
     border-radius: 10px; padding: 10px 12px;
   }

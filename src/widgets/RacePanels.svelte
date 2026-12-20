@@ -10,8 +10,6 @@
   let map = $state.raw<ReturnType<Circuit["update"]>>(null);
   $effect(() => { map = race ? circuit.update(race, demo) : null; });
   const me = $derived(race?.entries.find(e => e.id === race?.driverId));
-  const grid = $derived(race?.entries.filter(e => !settings.classOnly || e.class === me?.class) ?? []);
-  const start = $derived(Math.max(0, Math.min(grid.findIndex(row => row === me) - 3, grid.length - 7)));
   const plan = $derived(strategy(race?.plannedLaps ?? null, f?.fuel, settings.reserve));
   const nearby = $derived(race?.contacts.filter(c => Math.hypot(c.right, c.ahead) <= settings.range) ?? []);
   const warning = $derived(overlap(race));
@@ -28,22 +26,6 @@
         <strong class:green={race.flag === "GREEN"} class:blue={race.flag === "BLUE"}>{race.flag}</strong>
       {:else}Session · Flags · Time{/if}
     </div>
-  </Widget>
-  <Widget id="standings" {edit}>
-    <table>
-      <thead><tr><th>{settings.classOnly ? "Cls" : "P"}</th><th>Driver</th><th>Last</th><th>Best</th><th>Pits</th></tr></thead>
-      <tbody>
-        {#each grid.slice(start, start+7) as row,i}
-          <tr class:player={row === me}>
-            <td>{settings.classOnly ? start+i+1 : row.place}</td>
-            <td>{row.name}</td>
-            <td>{row.status === 2 ? "DNF" : row.status === 3 ? "DQ" : row.inPits ? "PIT" : time(row.last,true)}</td>
-            <td>{time(row.best,true)}</td>
-            <td>{row.pits}{#if row.penalties > 0} <strong>!{row.penalties}</strong>{/if}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
   </Widget>
   <Widget id="strategy" {edit}>
     <div class="strategy">
@@ -99,11 +81,6 @@
   strong,.radar b {color:var(--warn)}
   .green {color:var(--good)}
   .blue {color:var(--accent)}
-  table {font-size:13px;text-align:right;border-spacing:0 3px}
-  th {color:var(--dim)}
-  td,th {padding:0 5px}
-  td:nth-child(2),th:nth-child(2) {max-width:110px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  tr.player {background:#245589}
   .strip {width:280px;height:4px;background:var(--dim);margin:12px 0 6px;position:relative}
   .radar {position:relative;width:152px;height:152px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--line);text-align:center}
   i {position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--warn);border-radius:3px;width:6px;height:10px}

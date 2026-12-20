@@ -1,11 +1,19 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { invoke } from "@tauri-apps/api/core";
+  import { invoke, isTauri } from "@tauri-apps/api/core";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import Launcher from "./Launcher.svelte";
+  import {demo} from "./lib/demo";
+  import {catalog} from "./lib/catalog";
+  import Panel from "./widgets/Panel.svelte";
+
+  import metadata from "../package.json";
+  import "./launcher.css";
   import { getVersion } from "@tauri-apps/api/app";
   import { listen } from "@tauri-apps/api/event";
   import { check, type Update } from "@tauri-apps/plugin-updater";
   import Widget from "./lib/Widget.svelte";
-  import { layout, reset, save, WIDGETS, settings, profiles, selectProfile, sessionProfile } from "./lib/layout.svelte";
+  import { reset, settings, selectProfile, sessionProfile } from "./lib/layout.svelte";
   import type { Message, UiState, Race } from "./lib/types";
   import { overlap, time } from "./lib/race";
   import { History } from "./lib/history";
@@ -13,13 +21,32 @@
   import Compare from "./widgets/Compare.svelte";
   let comparing = $state(false);
   import Delta from "./widgets/Delta.svelte";
-  import Fuel from "./widgets/Fuel.svelte";
   import GearRpm from "./widgets/GearRpm.svelte";
-  import Inputs from "./widgets/Inputs.svelte";
-  import Relative from "./widgets/Relative.svelte";
-  import Tyres from "./widgets/Tyres.svelte";
 
-  const panels = { delta: Delta, relative: Relative, tyres: Tyres, gear: GearRpm, inputs: Inputs, fuel: Fuel };
+  const web = !isTauri();
+  const launcher = web || getCurrentWindow().label === "launcher";
+  let webHud = $state(false);
+
+  const preview = demo(2);
+
+  async function setDemo() {
+    if (!web) return invoke("set_mock",{mock:!ui.mock});
+    ui.mock = !ui.mock;
+    if (!ui.mock) {
+      msg = {state:"waiting",detail:"Browser preview",frame:null};
+      onRace(null);
+    }
+  }
+  function setEdit(edit:boolean) {
+    if (!web) return invoke("set_edit_mode",{edit});
+    ui.edit = edit;
+    webHud = true;
+  }
+  function control(visible:boolean) {
+    if(!web) return invoke("show_launcher",{visible});
+    webHud = !visible;
+    ui.edit = false;
+  }
 
   let msg = $state.raw<Message>({ state: "waiting", detail: "Starting", frame: null });
   let race = $state.raw<Race | null>(null);
@@ -28,12 +55,18 @@
   let laps = $state.raw(history.laps);
   let exporting = $state(false);
   let exportStatus = $state("");
-  let docked = $state(false);
 
   async function exportCsv() {
     exporting = true;
     try {
-      exportStatus = await invoke<string>("export_csv", { rows: history.rows() });
+      if (web) {
+        const csv = ["session_s,lap,distance_m,speed_kmh,gear,rpm,throttle,brake,steering,fuel_l,demo", ...history.rows().map(row=>row.join(","))].join("\n");
+        const link=document.createElement("a");
+        link.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
+        link.download="telemetry.csv";
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+      } else exportStatus = await invoke<string>("export_csv", { rows: history.rows() });
     } catch (error) {
       exportStatus = "Export failed: " + String(error);
     } finally {
@@ -43,16 +76,16 @@
   let previousWarning = "";
   function onRace(next: Race | null) {
     race = next;
-    if (race && msg.frame) {
+    if (launcher && race && msg.frame) {
       history.record(race, msg.frame, msg.state === "mock");
       samples = history.count;
       laps = history.laps;
     }
-    if (settings.auto && race && !ui.edit && msg.state === "live") {
+    if (!launcher && settings.auto && race && !ui.edit && msg.state === "live") {
       selectProfile(sessionProfile(race.session));
     }
     const warning = overlap(next);
-    if (settings.voice && warning && previousWarning !== warning && window.speechSynthesis && window.SpeechSynthesisUtterance) {
+    if ((!launcher || webHud) && settings.voice && warning && previousWarning !== warning && window.speechSynthesis && window.SpeechSynthesisUtterance) {
       const speech = new SpeechSynthesisUtterance(warning === "BOTH" ? "รถทั้งสองข้าง" : warning === "LEFT" ? "รถด้านซ้าย" : "รถด้านขวา");
       speech.lang = "th-TH";
       speechSynthesis.cancel();
@@ -64,7 +97,7 @@
   let update = $state.raw<Update | null>(null);
   let updateBusy = $state(false);
   let updateStatus = $state("");
-  let appVersion = $state("");
+  let appVersion = $state(metadata.version);
   const autoKey = "teremety.autoUpdate";
   let automatic = $state(false);
   let downloaded = false;
@@ -79,6 +112,10 @@
   }
 
   async function checkForUpdates() {
+    if (!ui.updates_enabled) {
+      updateStatus = web ? "Install the desktop release to check for updates." : "Updates require a signed release build.";
+      return;
+    }
     if (updateBusy) return;
     updateBusy = true;
     updateStatus = "Checking for updates…";
@@ -122,13 +159,24 @@
   }
 
   onMount(() => {
+    if(web) ui.mock = true;
+    const demoStart = Date.now();
+    const timer = setInterval(()=>{
+      if (!ui.mock) return;
+      const data=demo((Date.now()-demoStart)/1000);
+      msg={state:"mock",detail:"Monza demo",frame:data.frame};
+      onRace(data.race);
+    },33);
+    if(web) return ()=>clearInterval(timer);
     getVersion().then((version) => (appVersion = version));
     const unlisten = [
       listen<Message>("telemetry", (e) => {
+        if(ui.mock || e.payload.state==="mock") return;
         msg = e.payload;
         if (!msg.frame) onRace(null);
       }),
-      listen<Race | null>("race", (e) => onRace(e.payload)),
+      listen<Race | null>("race", (e) => {if(!ui.mock) onRace(e.payload)}),
+      listen("check-updates",()=>{if(launcher) void checkForUpdates()}),
       listen<UiState>("ui-state", (e) => {
         ui = e.payload;
         if (!ui.edit) comparing = false;
@@ -137,7 +185,7 @@
     ];
     invoke<UiState>("get_ui_state").then(async (s) => {
       ui = s;
-      if (!s.updates_enabled) return;
+      if (!launcher || !s.updates_enabled) return;
       try {
         automatic = localStorage.getItem(autoKey) === "true";
       } catch {
@@ -148,95 +196,61 @@
         await installUpdate(true);
       }
     });
-    return () => unlisten.forEach((p) => p.then((off) => off()));
+    return () => {
+      clearInterval(timer);
+      unlisten.forEach((p) => p.then((off) => off()));
+    };
   });
 </script>
 
-{#each WIDGETS as { id } (id)}
-  {#if id in panels}
-    {@const Panel = panels[id as keyof typeof panels]}
-    <Widget {id} edit={ui.edit}><Panel f={msg.frame} /></Widget>
+{#if launcher && !webHud}
+  <Launcher {msg} {race} {ui} version={appVersion} edit={()=>setEdit(true)} toggle={setDemo} show={()=>control(false)} {web}>
+    {#snippet updates()}
+      <button disabled={updateBusy} onclick={checkForUpdates}>Check for Updates</button>
+      {#if updateStatus}
+        <div class="notice" role="status">{updateStatus}
+          {#if update}<button disabled={updateBusy} onclick={()=>installUpdate()}>Install & restart</button>{/if}
+          <button onclick={()=>updateStatus=""}>Dismiss</button>
+        </div>
+      {/if}
+    {/snippet}
+    {#snippet tools()}
+      <h3>Recording & updates</h3>
+      <button disabled={!samples || exporting} onclick={exportCsv}>Export CSV ({samples})</button>
+      <button disabled={!samples} onclick={()=>comparing=true}>Compare laps</button>
+      {#if ui.updates_enabled}
+        <button class:chosen={automatic} onclick={toggleAutomatic}>Auto-install on startup · {automatic?"On":"Off"}</button>
+      {/if}
+      <p>{exportStatus}</p>
+      {#if laps.length}<p>Recent laps · {laps.slice(-5).map(l=>"L"+l.lap+" "+time(l.seconds,true)).join(" · ")}</p>{/if}
+    {/snippet}
+  </Launcher>
+  {#if comparing}<Compare {history} close={()=>comparing=false}/>{/if}
+{:else}
+  {#if web || ui.mock || ui.edit}<div class="track-bg"></div>{/if}
+  {#if msg.frame || ui.edit || web}
+    {#each catalog as {id}}
+      <Widget {id} edit={ui.edit}>
+        <Panel {id} f={msg.frame??preview.frame} race={msg.frame?race:preview.race} sample={!msg.frame || ui.mock}/>
+      </Widget>
+    {/each}
+    <Widget id="delta" edit={ui.edit}><Delta f={msg.frame}/></Widget>
+    <Widget id="gear" edit={ui.edit}><GearRpm f={msg.frame}/></Widget>
+    <RacePanels {race} f={msg.frame} edit={ui.edit} demo={ui.mock}/>
   {/if}
-{/each}
-<RacePanels {race} f={msg.frame} edit={ui.edit} demo={msg.state === "mock"} />
-
-{#if ui.edit}
-  {#if comparing}
-    <Compare {history} close={() => comparing = false}/>
-  {:else}
-  <div class="toolbar" class:docked>
-    <b>Teremety {appVersion} · Edit mode</b>
-    <button onclick={() => docked = !docked}>Move menu</button>
-    {#each profiles as profile}
-      <button class:on={settings.profile === profile} onclick={() => { settings.auto = false; selectProfile(profile); save(); }}>{profile}</button>
-    {/each}
-    <button class:on={settings.auto} onclick={() => { settings.auto = !settings.auto; save(); }}>Auto profile</button>
-    <div class="status">{race?.track ?? "No track"} · {settings.profile} {settings.error}</div>
-    {#each WIDGETS as { id, name } (id)}
-      <button class:on={layout[id].visible} onclick={() => { layout[id].visible = !layout[id].visible; save(); }}>{name}</button>
-    {/each}
-    <div class="updates">
-      <label>Scale <input type="range" min="0.6" max="1.5" step="0.05" bind:value={settings.scale} onchange={save}/></label>
-      <label>Opacity <input type="range" min="20" max="100" bind:value={settings.opacity} onchange={save}/></label>
-      <label>Radar <select bind:value={settings.range} onchange={() => queueMicrotask(save)}>
-        {#each [10,15,25,50] as range}<option value={range}>{range} m</option>{/each}
-      </select></label>
-      <label>Reserve <select bind:value={settings.reserve} onchange={() => queueMicrotask(save)}>
-        {#each [0,0.5,1,2] as value}<option {value}>{value} lap</option>{/each}
-      </select></label>
-      <button class:on={settings.classOnly} onclick={() => {settings.classOnly = !settings.classOnly; save();}}>Class only</button>
-      <button class:on={settings.voice} onclick={() => {settings.voice = !settings.voice; save();}}>Thai spotter</button>
+  {#if ui.edit || web || ui.mock || !msg.frame}
+    <div class="dock">
+      {ui.mock?"DEMO · MONZA":web?"Web preview":msg.detail}
+      {#if ui.edit || web}
+        <button onclick={()=>setEdit(!ui.edit)}>{ui.edit?"Done":"Edit Layout Mode"}</button>
+        <button onclick={()=>control(true)}>Launcher</button>
+      {:else} · Ctrl+Shift+E{/if}
     </div>
-    <button class:on={ui.mock} onclick={() => invoke("set_mock", { mock: !ui.mock })}>Demo data</button>
-    <button onclick={reset}>Reset</button>
-    <button disabled={!samples || exporting} onclick={exportCsv}>Export CSV ({samples})</button>
-    <button disabled={!samples} onclick={() => comparing = true}>Compare laps</button>
-    <button onclick={() => invoke("set_edit_mode", { edit: false })}>Done</button>
-    <div class="status dim">{msg.state}: {msg.detail}</div>
-    {#if laps.length}
-      <div class="status">Recent laps · {laps.slice(-5).map(l => "L" + l.lap + " " + time(l.seconds,true)).join(" · ")}</div>
-    {/if}
-    {#if exportStatus}<div class="status">{exportStatus}</div>{/if}
-    {#if ui.updates_enabled}
-      <div class="updates">
-        <span role="status">{updateStatus}</span>
-        <button disabled={updateBusy} onclick={checkForUpdates}>Check for updates</button>
-        {#if update}
-          <button disabled={updateBusy} onclick={() => installUpdate()}>Install update &amp; restart</button>
-        {/if}
-        <button aria-pressed={automatic} class:on={automatic} onclick={toggleAutomatic}>
-          Auto-install at startup when LMU telemetry is off · {automatic ? "On" : "Off"}
-        </button>
-      </div>
-    {/if}
-  </div>
   {/if}
-{:else if msg.state !== "live"}
-  <div class="pill" class:bad={msg.state === "mismatch"}>
-    {#if msg.state === "mock"}DEMO DATA
-    {:else if msg.state === "mismatch"}Layout not verified, telemetry hidden: {msg.detail}
-    {:else}{msg.detail}{/if}
-    {#if update} · Update {update.version} available{/if}
-    <span class="dim"> · Ctrl+Shift+E to edit</span>
-  </div>
 {/if}
 
 <style>
-  .toolbar {
-    z-index:10; max-width:96vw; max-height:75vh; overflow:auto;
-    position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%);
-    display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; width: 560px;
-    background: var(--bg); border: 1px solid var(--accent); border-radius: 10px; padding: 12px;
-  }
-  .toolbar.docked {left: 8px;top:8px;transform:none}
-  .status { width: 100%; text-align: center; font-size: 12px; overflow-wrap:anywhere; }
-  label {font-size:13px}
-  input {vertical-align:middle;width:92px}
-  .updates { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; }
-  .pill {
-    position: fixed; top: 6px; left: 50%; transform: translateX(-50%); max-width: 80vw;
-    background: var(--bg); border: 1px solid var(--line); border-radius: 20px; padding: 3px 12px; font-size: 12px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .bad { border-color: var(--bad); }
+  .dock,.notice {display:flex;align-items:center;gap:10px;background:#131822ed;color:white;z-index:30;font-size:13px;padding:7px 12px;border:1px solid #33536b;border-radius:8px}
+  .dock {position:fixed;bottom:6px;left:50%;transform:translateX(-50%)}
+  .notice {order:9;flex:1 0 100%;justify-content:center}
 </style>

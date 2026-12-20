@@ -7,6 +7,9 @@ use serde::Serialize;
 pub struct Entry {
     id: i32,
     name: String,
+    car: String,
+    gap: Option<f64>,
+    laps_down: i32,
     class: String,
     place: u8,
     pits: i16,
@@ -152,6 +155,9 @@ pub fn read_race(s: &Snapshot, me: &LMUVehicleScoring) -> Race {
         entries.push(Entry {
             id: c.id,
             name: text(&c.driver_name),
+            car: text(&c.vehicle_name),
+            gap: (c.time_behind_leader >= 0.0 && c.time_behind_leader.is_finite()).then_some(c.time_behind_leader),
+            laps_down: c.laps_behind_leader,
             class: text(&c.vehicle_class),
             place: c.place,
             pits: c.num_pitstops,

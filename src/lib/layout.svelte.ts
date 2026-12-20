@@ -1,4 +1,5 @@
 export const WIDGETS = [
+  { id: "pit", name: "Pit countdown" },
   { id: "delta", name: "Delta" },
   { id: "relative", name: "Relative" },
   { id: "tyres", name: "Tyres" },
@@ -14,7 +15,7 @@ export const WIDGETS = [
 ] as const;
 
 export type WidgetId = (typeof WIDGETS)[number]["id"];
-export interface Placement { x: number; y: number; visible: boolean }
+export interface Placement { x: number; y: number; visible: boolean; scale?:number; opacity?:number; theme?:string }
 type Layout = Record<WidgetId, Placement>;
 
 export const profiles = ["Default", "Practice", "Qualifying", "Race", "Endurance"] as const;
@@ -55,28 +56,32 @@ export function selectProfile(profile: Profile) {
 
 // Edges of the screen, leaving the road clear.
 function defaults(): Layout {
-  const w = window.innerWidth, h = window.innerHeight;
+  const desktop = "__TAURI_INTERNALS__" in window;
+  const w = desktop ? screen.width : window.innerWidth;
+  const h = desktop ? screen.height : window.innerHeight;
   const at = (x: number, y: number) => ({ x: Math.round(x), y: Math.round(y), visible: true });
   const racing = settings.profile === "Race" || settings.profile === "Endurance";
   const result = {
     delta: at(w / 2 - 130, 40),
-    relative: at(24, 80),
-    fuel: at(w - 244, 80),
-    tyres: at(24, h - 210),
+    pit: at(w / 2 - 150, 40),
+    relative: at(24, h - 255),
+    fuel: at(w - 315, 40),
+    tyres: at(w - 355, h - 245),
     gear: at(w / 2 - 140, h - 170),
-    inputs: at(w - 224, h - 200),
+    inputs: at(w/2 - 165, h - 205),
     session: at(w / 2 - 132, 102),
     radar: at(w / 2 - 90, h - 380),
-    standings: at(24, 300),
+    standings: at(24, 40),
     strategy: at(w - 244, 236),
     track: at(w / 2 - 154, 170),
     map: at(w - 540, 60),
   };
-  result.standings.visible = racing;
+  result.gear.visible = result.delta.visible = result.session.visible = false;
+  result.standings.visible = racing || settings.profile === "Default";
   result.strategy.visible = racing;
   result.track.visible = settings.profile === "Endurance";
   result.map.visible = racing;
-  result.radar.visible = settings.profile !== "Qualifying";
+  result.radar.visible = racing;
   if (settings.profile === "Qualifying") result.relative.visible = false;
   return result;
 }
@@ -88,7 +93,10 @@ function load(): Layout {
     for (const { id } of WIDGETS) {
       const s = saved[id];
       if (s && Number.isFinite(s.x) && Number.isFinite(s.y)) {
-        layout[id] = { x: s.x, y: s.y, visible: s.visible !== false };
+        layout[id] = { x: s.x, y: s.y, visible: s.visible !== false,
+          scale: s.scale >= .5 && s.scale <= 1.5 ? Number(s.scale) : undefined,
+          opacity: s.opacity >= 0 && s.opacity <= 100 ? Number(s.opacity) : undefined,
+          theme: ["Carbon","Ice","Amber"].includes(s.theme) ? s.theme : "Carbon" };
       }
     }
   } catch {
@@ -98,6 +106,13 @@ function load(): Layout {
 }
 
 export const layout = $state<Layout>(load());
+
+window.addEventListener("storage", (event) => {
+  if (event.key === settingsKey && event.newValue) {
+    Object.assign(settings, JSON.parse(event.newValue));
+    Object.assign(layout, load());
+  } else if (event.key === layoutKey()) Object.assign(layout, load());
+});
 
 export function save() {
   try {

@@ -52,6 +52,15 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: cargo test --locked -p lmu-telemetry
+      - name: Require signing credentials
+        shell: pwsh
+        env:
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          HAS_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
+        run: |
+          if ($env:HAS_KEY -ne 'true' -or $env:HAS_PASSWORD -ne 'true') {
+            throw "Configure both Tauri signing secrets before tagging a release."
+          }
       - name: Build and attach the signed installer to a draft release
         uses: tauri-apps/tauri-action@action-v1.0.1
         env:
@@ -61,7 +70,10 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Teremety ${{ github.ref_name }}
+          generateReleaseNotes: true
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: true
+          uploadUpdaterSignatures: true
+          updaterJsonPreferNsis: true
           args: --config .release-config.json

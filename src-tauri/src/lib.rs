@@ -35,6 +35,11 @@ fn ui_state(app: &AppHandle) -> UiState {
 }
 
 fn apply_edit(app: &AppHandle, edit: bool) -> tauri::Result<()> {
+    if edit {
+        if let Some(panel) = app.get_webview_window("launcher") {
+            panel.hide()?;
+        }
+    }
     if let Some(w) = app.get_webview_window(WINDOW) {
         // Click-through is off only while editing.
         w.set_ignore_cursor_events(!edit)?;
@@ -44,12 +49,33 @@ fn apply_edit(app: &AppHandle, edit: bool) -> tauri::Result<()> {
         }
     }
     app.state::<Flags>().edit.store(edit, Ordering::Relaxed);
-    app.emit_to(WINDOW, "ui-state", ui_state(app))
+    app.emit("ui-state", ui_state(app))
 }
 
 fn apply_mock(app: &AppHandle, mock: bool) -> tauri::Result<()> {
     app.state::<Flags>().mock.store(mock, Ordering::Relaxed);
-    app.emit_to(WINDOW, "ui-state", ui_state(app))
+    app.emit("ui-state", ui_state(app))
+}
+
+fn switch_panel(app: &AppHandle, panel_visible: bool) -> tauri::Result<()> {
+    apply_edit(app, false)?;
+    if let (Some(panel), Some(hud)) = (app.get_webview_window("launcher"), app.get_webview_window(WINDOW)) {
+        if panel_visible {
+            hud.hide()?;
+            panel.show()?;
+            panel.unminimize()?;
+            panel.set_focus()?;
+        } else {
+            panel.hide()?;
+            hud.show()?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn show_launcher(app: AppHandle, visible: bool) -> Result<(), String> {
+    switch_panel(&app, visible).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -128,11 +154,11 @@ fn telemetry_loop(app: AppHandle) {
         // Live frames go out every tick. Status alone goes out twice a second.
         idle_ticks = (idle_ticks + 1) % 30;
         if msg.frame.is_some() || changed || idle_ticks == 0 {
-            let _ = app.emit_to(WINDOW, "telemetry", &msg);
+            let _ = app.emit("telemetry", &msg);
         }
         // Send the current driving frame before its less frequent scoring update.
         if changed || idle_ticks % 6 == 0 && msg.frame.is_some() {
-            let _ = app.emit_to(WINDOW, "race", &engine.race);
+            let _ = app.emit("race", &engine.race);
         }
         std::thread::sleep(PERIOD.saturating_sub(started.elapsed()));
     }
@@ -161,7 +187,7 @@ pub fn run() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![get_ui_state, set_edit_mode, set_mock, can_auto_update, export_csv])
+        .invoke_handler(tauri::generate_handler![get_ui_state, set_edit_mode, set_mock, can_auto_update, export_csv, show_launcher])
         .setup(move |app| {
             let window = app.get_webview_window(WINDOW).ok_or("overlay window missing")?;
             if let Some(monitor) = window.primary_monitor()? {
@@ -170,7 +196,14 @@ pub fn run() {
                 window.set_size(PhysicalSize::new(s.width, s.height))?;
             }
             window.set_ignore_cursor_events(true)?;
-            window.show()?;
+            let panel = app.get_webview_window("launcher").ok_or("launcher missing")?;
+            let handle = app.handle().clone();
+            panel.on_window_event(move |event| {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = switch_panel(&handle, false);
+                }
+            });
 
             // Another program may own a hotkey. The tray still works, so carry on.
             for key in [edit_key, hide_key] {
@@ -183,7 +216,8 @@ pub fn run() {
             let mock = MenuItem::with_id(app, "mock", "Demo data on/off", true, None::<&str>)?;
             let reset = MenuItem::with_id(app, "reset", "Reset layout", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&edit, &mock, &reset, &quit])?;
+            let open = MenuItem::with_id(app, "open", "Open Teremety", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &edit, &mock, &reset, &quit])?;
             if ui_state(app.handle()).updates_enabled {
                 let updates = MenuItem::with_id(app, "updates", "App updates", true, None::<&str>)?;
                 menu.insert(&updates, 1)?;
@@ -195,7 +229,8 @@ pub fn run() {
                     let now = ui_state(app);
                     let _ = match event.id().as_ref() {
                         "edit" => apply_edit(app, !now.edit),
-                        "updates" => apply_edit(app, true),
+                        "open" => switch_panel(app, true),
+                        "updates" => switch_panel(app, true).and_then(|_| app.emit_to("launcher", "check-updates", ())),
                         "mock" => apply_mock(app, !now.mock),
                         "reset" => app.emit_to(WINDOW, "reset-layout", ()),
                         "quit" => {

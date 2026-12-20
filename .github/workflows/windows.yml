@@ -16,6 +16,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
       - run: npm run check
+      - run: npm run build
+      - run: cargo check --locked
+        working-directory: src-tauri
       - run: cargo test --locked -p lmu-telemetry
       - run: npm run tauri build
       - uses: actions/upload-artifact@v4

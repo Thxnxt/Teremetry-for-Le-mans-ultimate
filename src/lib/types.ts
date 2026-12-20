@@ -2,6 +2,9 @@
 export type LinkState = "waiting" | "verifying" | "live" | "mock" | "mismatch";
 
 export interface Entry {
+  car: string;
+  gap: number | null;
+  lapsDown: number;
   id: number;
   name: string;
   class: string;
