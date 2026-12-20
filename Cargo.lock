@@ -3435,7 +3435,7 @@ dependencies = [
 
 [[package]]
 name = "teremety"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "lmu-telemetry",
  "serde",
