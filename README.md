@@ -59,9 +59,9 @@ draft GitHub Release. Publish the draft after testing the installer.
    to the contents of the `.pub` file. Set the repository secrets
    `TAURI_SIGNING_PRIVATE_KEY` to the private key contents and
    `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to its password.
-3. Match the version in `package.json`, `package-lock.json`,
-   `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`. Refresh the Cargo
-   lockfile, commit the version change, and push the corresponding tag.
+3. From a clean main branch run `npm version patch` to increment the version
+   across npm, Rust and Tauri, commit it and create the version tag.
+   Run `git push --atomic origin main --follow-tags` to start the release build.
 4. Install the first GitHub Release build once. It checks for updates when
    launched. Open **App updates** from the tray (or enter edit mode) and select
    **Install update & restart** when an update is available. The app verifies

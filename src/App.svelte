@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { getVersion } from "@tauri-apps/api/app";
   import { listen } from "@tauri-apps/api/event";
   import { check, type Update } from "@tauri-apps/plugin-updater";
   import Widget from "./lib/Widget.svelte";
@@ -20,6 +21,7 @@
   let update = $state.raw<Update | null>(null);
   let updateBusy = $state(false);
   let updateStatus = $state("");
+  let appVersion = $state("");
 
   async function checkForUpdates() {
     if (updateBusy) return;
@@ -56,6 +58,7 @@
   }
 
   onMount(() => {
+    getVersion().then((version) => (appVersion = version));
     const unlisten = [
       listen<Message>("telemetry", (e) => (msg = e.payload)),
       listen<UiState>("ui-state", (e) => (ui = e.payload)),
@@ -76,7 +79,7 @@
 
 {#if ui.edit}
   <div class="toolbar">
-    <b>Edit mode</b>
+    <b>Teremety {appVersion} · Edit mode</b>
     {#each WIDGETS as { id, name } (id)}
       <button class:on={layout[id].visible} onclick={() => { layout[id].visible = !layout[id].visible; save(); }}>{name}</button>
     {/each}
@@ -99,6 +102,7 @@
     {#if msg.state === "mock"}DEMO DATA
     {:else if msg.state === "mismatch"}Layout not verified, telemetry hidden: {msg.detail}
     {:else}{msg.detail}{/if}
+    {#if update} · Update {update.version} available{/if}
     <span class="dim"> · Ctrl+Shift+E to edit</span>
   </div>
 {/if}
