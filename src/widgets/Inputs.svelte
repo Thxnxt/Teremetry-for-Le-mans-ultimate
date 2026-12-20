@@ -1,13 +1,30 @@
 <script lang="ts">
   import type {Frame} from "../lib/types";
-  import {trace,exampleTrace} from "../lib/inputs.svelte";
-  let {f, sample}: {f:Frame;sample:boolean}=$props();
-  const paths=$derived(sample && !trace.gas ? exampleTrace : trace);
-  const pedals=$derived([
-    {name:"Clutch",value:f.clutch,color:"#7bcfff"},
-    {name:"Brake",value:f.brake,color:"#ff384b"},
-    {name:"Throttle",value:f.throttle,color:"#26e762"}
-  ]);
+  import {untrack} from "svelte";
+  import {animate,feed,type Input} from "../lib/inputs.svelte";
+  import {layout,settings} from "../lib/layout.svelte";
+  let {f:base}: {f:Frame;sample:boolean}=$props();
+  let canvas:HTMLCanvasElement;
+  let current=$state.raw<Input|null>(null);
+  const f=$derived(current??base);
+  $effect(()=>{
+    if(!feed.active || !layout.inputs.visible) return;
+    const rate=settings.refresh===30?30:60;
+    const {mock,epoch}=feed;
+    untrack(()=>feed.consumers++);
+    const stop=animate(canvas,rate,mock,epoch,untrack(()=>base),v=>current=v);
+    return ()=>{
+      stop?.();
+      canvas.width=canvas.width;
+      current=null;
+      feed.consumers--;
+    };
+  });
+  const pedals=[
+    {name:"Clutch",key:"clutch",color:"#7bcfff"},
+    {name:"Brake",key:"brake",color:"#ff384b"},
+    {name:"Throttle",key:"throttle",color:"#26e762"}
+  ] as const;
 </script>
 
 <div class="inputs">
@@ -24,19 +41,12 @@
     </svg>
     {Math.round(f.steeringDeg)}°
   </div>
-  <svg class="plot" viewBox="0 0 270 82" aria-label="Six seconds of pedal inputs">
-    <path d="M0 21H270 M0 41H270 M0 61H270" stroke="#ffffff33" stroke-dasharray="4 4"/>
-    <path d="M45 0V82 M90 0V82 M135 0V82 M180 0V82 M225 0V82" stroke="#ffffff15"/>
-    <g fill="none" stroke-width="2" stroke-linejoin="round">
-      <path d={paths.gas} stroke="#26e762"/>
-      <path d={paths.brake} stroke="#ff384b"/>
-      <path d={paths.abs} stroke="#ffbe39"/>
-    </g>
-  </svg>
+  <canvas bind:this={canvas} class="plot" aria-label="Six seconds of pedal inputs"></canvas>
   {#each pedals as pedal}
+    {@const value=f[pedal.key]}
     <div class="pedal" title={pedal.name} aria-label={pedal.name}>
-      {pedal.value==null?"—":Math.round(100*pedal.value)}
-      <div class="bar"><i style:height={(pedal.value??0)*100+"%"} style:background-color={pedal.color}></i></div>
+      {value==null?"—":Math.round(100*value)}
+      <div class="bar"><i style:transform={"scaleY("+(value??0)+")"} style:background-color={pedal.color}></i></div>
     </div>
   {/each}
 </div>
@@ -51,8 +61,8 @@
   span.active {color:#ffc041}
   .wheel {width:75px;color:var(--tone,#91ccff)}
   .wheel svg {display:block;width:72px;margin:auto}
-  .plot {width:270px;background:#ffffff05;border-inline:1px solid #ffffff25}
+  .plot {width:270px;height:82px;background:repeating-linear-gradient(90deg,#ffffff15 0 1px,transparent 1px 45px),repeating-linear-gradient(0deg,#ffffff20 0 1px,transparent 1px 20.5px),#ffffff05;border-inline:1px solid #ffffff25}
   .pedal {width:22px}
   .bar {position:relative;height:68px;margin-top:3px;background:#ffffff15;border-radius:2px;overflow:hidden}
-  i {position:absolute;inset:auto 0 0;background-image:repeating-linear-gradient(-20deg,transparent 0 5px,#0001 5px 9px)}
+  i {position:absolute;inset:0;transform-origin:bottom;background-image:repeating-linear-gradient(-20deg,transparent 0 5px,#0001 5px 9px)}
 </style>

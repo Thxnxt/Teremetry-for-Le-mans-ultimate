@@ -15,12 +15,22 @@ const STALE_AFTER: Duration = Duration::from_secs(2);
 const RETRY_EVERY: Duration = Duration::from_secs(1);
 const PAUSED: &str = "Game paused, in menus, or closed";
 
+#[derive(Default,Clone,Copy)]
+pub struct ReadStats {
+    pub copied: bool,
+    pub failed: bool,
+    pub stale: bool,
+}
+
 pub struct Engine {
+    pub lap_reading: Option<crate::lap::Reading>,
+    pub read_stats: ReadStats,
     mock: bool,
     source: Option<Box<dyn Source>>,
     buf: Vec<u8>,
     probe: Probe,
     fuel: FuelTracker,
+    leader: crate::race::LeaderHistory,
     passes: u32,
     fails: u32,
     last_open: Option<Instant>,
@@ -36,11 +46,14 @@ pub struct Engine {
 impl Engine {
     pub fn new(mock: bool) -> Self {
         Self {
+            lap_reading: None,
+            read_stats: ReadStats::default(),
             mock,
             source: None,
             buf: vec![0; OBJECT_SIZE],
             probe: Probe::default(),
             fuel: FuelTracker::default(),
+            leader: Default::default(),
             passes: 0,
             fails: 0,
             last_open: None,
@@ -66,12 +79,15 @@ impl Engine {
     }
 
     fn status(&mut self, state: State, detail: impl Into<String>) -> Message {
+        self.leader = Default::default();
         self.race = None;
         self.last = Message { state, detail: detail.into(), caps: self.probe.caps, frame: None };
         self.last.clone()
     }
 
     pub fn tick(&mut self, now: Instant) -> Message {
+        self.lap_reading = None;
+        self.read_stats = ReadStats::default();
         if self.source.is_none() {
             if self.last_open.is_some_and(|t| now.duration_since(t) < RETRY_EVERY) {
                 return self.last.clone();
@@ -99,6 +115,7 @@ impl Engine {
             }
             return self.fail(e);
         }
+        self.read_stats.copied = true;
         let snap = match decode::snapshot(&self.buf) {
             Ok(s) => s,
             Err(e) => return self.fail(e),
@@ -113,12 +130,14 @@ impl Engine {
             self.changed_at = now;
             self.frozen = false;
         } else if now.duration_since(self.changed_at) > STALE_AFTER {
+            self.read_stats.stale = true;
             // Release our handle so a closed game's mapping can disappear.
             self.source = None;
             self.frozen = true;
             self.last_open = Some(now);
             return self.status(State::Waiting, PAUSED);
         } else if self.frozen {
+            self.read_stats.stale = true;
             // Reopened, but the clock still has not moved: stay quiet.
             return self.status(State::Waiting, PAUSED);
         }
@@ -139,6 +158,7 @@ impl Engine {
         let key = (text(&track), text(&name), snap.info.session, player.id);
         if key != self.car_key || et + 0.5 < self.session_time {
             self.car_key = key;
+            self.leader = Default::default();
             self.race = None;
             self.probe = Probe::default();
             self.fuel = FuelTracker::default();
@@ -150,6 +170,26 @@ impl Engine {
         }
         self.probe.update(&player);
         let frame = self.frame(&snap, &player);
+        let player_id = player.id;
+        if let Some(me) = snap.cars.iter().find(|c| { let id = c.id; id == player_id }) {
+            let sector = match me.sector { 1 => 1, 2 => 2, _ => 3 };
+            let (x,z) = (me.pos.x,me.pos.z);
+            self.lap_reading = Some(crate::lap::Reading {
+                number: i32::from(me.total_laps).max(0) + 1,
+                invalid: me.in_pits != 0 || me.in_garage_stall != 0 || player.lap_invalidated != 0
+                    || me.count_lap_flag != 2 || snap.info.game_phase != 5,
+                previous_time: me.last_lap_time,
+                splits: [me.last_sector1, me.last_sector2],
+                current: [me.cur_sector1, me.cur_sector2],
+                point: crate::lap::Point {
+                    distance: me.lap_dist, lap_time: snap.info.current_et - me.lap_start_et,
+                    speed_kph: frame.speed_kmh, throttle: frame.throttle, brake: frame.brake,
+                    clutch: frame.clutch, steering: frame.steering_deg, gear: frame.gear,
+                    abs: frame.abs_active, tc: frame.tc_active, sector,
+                    track_x: x.is_finite().then_some(x), track_z: z.is_finite().then_some(z),
+                },
+            });
+        }
         let version = snap.game_version;
         self.last = Message {
             state: if self.mock { State::Mock } else { State::Live },
@@ -162,6 +202,7 @@ impl Engine {
 
     /// A single bad read is skipped. A run of them is reported.
     fn fail(&mut self, why: String) -> Message {
+        self.read_stats.failed = true;
         self.fails = self.fails.saturating_add(1);
         if self.fails >= FAILS_TO_REPORT {
             self.passes = 0;
@@ -179,7 +220,7 @@ impl Engine {
         });
         let wheels = p.wheels;
         if self.race.as_ref().is_none_or(|race| race.elapsed != s.info.current_et) {
-            self.race = me.map(|driver| crate::race::read_race(s, driver));
+            self.race = me.map(|driver| self.leader.read(s, driver));
         }
         let tyres = wheels
             .iter()
@@ -208,18 +249,25 @@ impl Engine {
 
         let (litres, capacity) = (p.fuel, p.fuel_capacity);
         let energy = f64::from(p.virtual_energy);
-        let lap = p.lap_number;
-        let in_pits = me.is_some_and(|c| c.in_pits != 0);
-        let caution = s.info.game_phase == 6;
-        self.fuel.update(lap, litres, energy, in_pits || caution);
-        let per_lap = self.fuel.per_lap(|u| u.0);
-        let e_per_lap = caps.virtual_energy.then(|| self.fuel.per_lap(|u| u.1)).flatten();
+        let lap = me.map_or(p.lap_number, |c| i32::from(c.total_laps).max(0) + 1);
+        let flags = s.info.sector_flag;
+        let dirty = s.info.game_phase != 5 || flags.iter().any(|&v| v as i8 > 0)
+            || p.lap_invalidated != 0 || me.map_or(true, |c| c.in_pits != 0
+                || c.in_garage_stall != 0 || c.under_yellow != 0 || c.count_lap_flag != 2);
+        let has_energy = caps.virtual_energy && (0.0..=1.001).contains(&energy);
+        self.fuel.observe(lap, litres, has_energy.then_some(energy), dirty,
+            me.map_or(0.0, |c| c.last_lap_time));
+        let per_lap = self.fuel.recent;
+        let e_per_lap = self.fuel.energy.filter(|_| has_energy);
         let fuel = Fuel {
+            clean_count: self.fuel.count,
+            clean_pace: self.fuel.pace,
+            session_burn: self.fuel.average,
             litres,
             capacity,
             per_lap,
             laps_left: per_lap.map(|u| litres / u),
-            energy_pct: caps.virtual_energy.then_some(energy * 100.0),
+            energy_pct: has_energy.then_some(energy * 100.0),
             energy_per_lap_pct: e_per_lap.map(|u| u * 100.0),
             energy_laps_left: e_per_lap.map(|u| energy / u),
         };
@@ -297,50 +345,107 @@ pub fn relative(s: &Snapshot, me: &LMUVehicleScoring) -> Vec<Rival> {
     all[split.saturating_sub(3)..(split + 3).min(all.len())].to_vec()
 }
 
-/// Median use over the last five clean laps.
+/// Accumulate only at line crossings. Latch transient flags throughout the lap.
 #[derive(Default)]
 pub struct FuelTracker {
     lap: Option<i32>,
-    start: (f64, f64),
+    start: (f64, Option<f64>),
     last_fuel: f64,
     dirty: bool,
-    used: VecDeque<(f64, f64)>,
+    used: VecDeque<(f64, Option<f64>)>,
+    count: u32,
+    average: Option<f64>,
+    pace: Option<f64>,
+    pub(crate) recent: Option<f64>,
+    energy: Option<f64>,
 }
 
 impl FuelTracker {
-    pub fn update(&mut self, lap: i32, fuel: f64, energy: f64, dirty: bool) {
-        match self.lap {
-            Some(prev) if lap == prev => {
-                // Fuel going up means a refuel.
-                self.dirty |= dirty || fuel > self.last_fuel + 0.05;
+    pub fn observe(&mut self, lap: i32, fuel: f64, energy: Option<f64>, dirty: bool, seconds: f64) {
+        let dirty = dirty || !fuel.is_finite() || fuel < 0.0;
+        if self.lap == Some(lap) {
+            self.dirty |= dirty || fuel > self.last_fuel + 0.05;
+            if energy.is_none() { self.start.1 = None; }
+        } else {
+            if self.lap.is_some_and(|old| lap < old) { *self = Self::default(); }
+            let burn = self.start.0 - fuel;
+            if self.lap.is_some_and(|old| old > 1 && old.checked_add(1) == Some(lap))
+                && !self.dirty && !dirty && burn > 0.01 && fuel <= self.last_fuel + 0.05
+                && seconds > 0.0 && seconds.is_finite()
+                && self.pace.map_or(true, |pace| seconds <= pace * 1.15)
+            {
+                let consumption = self.start.1.zip(energy).map(|(a,b)| a-b).filter(|&v| v > 0.0);
+                if self.used.len() == 3 { self.used.pop_front(); }
+                self.used.push_back((burn, consumption));
+                let n = self.used.len() as f64;
+                self.recent = Some(self.used.iter().map(|u| u.0).sum::<f64>() / n);
+                self.energy = self.used.iter().map(|u| u.1).sum::<Option<f64>>().map(|sum| sum / n);
+                let count = self.count as f64;
+                self.average = Some((self.average.unwrap_or_default() * count + burn) / (count + 1.0));
+                self.pace = Some((self.pace.unwrap_or_default() * count + seconds) / (count + 1.0));
+                self.count += 1;
             }
-            Some(prev) => {
-                let used = (self.start.0 - fuel, self.start.1 - energy);
-                if lap < prev { self.used.clear(); }
-                if prev.checked_add(1) == Some(lap) && !self.dirty && !dirty && used.0 > 0.01 {
-                    self.used.push_back(used);
-                    if self.used.len() > 5 {
-                        self.used.pop_front();
-                    }
-                }
-                self.begin(lap, fuel, energy, dirty);
-            }
-            // The lap we join on is partial, so it never counts.
-            None => self.begin(lap, fuel, energy, true),
+            self.dirty = self.lap.is_none() || dirty;
+            self.lap = Some(lap);
+            self.start = (fuel, energy);
         }
         self.last_fuel = fuel;
     }
+}
 
-    fn begin(&mut self, lap: i32, fuel: f64, energy: f64, dirty: bool) {
-        self.lap = Some(lap);
-        self.start = (fuel, energy);
-        self.dirty = dirty;
+#[test]
+fn clean_window_and_session_exclude_dirty_and_slow_laps() {
+    let mut f = FuelTracker::default();
+    let mut fuel = 100.0;
+    for lap in 1..=10 {
+        f.observe(lap, fuel, None, false, if lap == 7 { 125.0 } else { 100.0 });
+        if matches!(lap, 2 | 3 | 4) { f.observe(lap, fuel, None, true, 100.0); }
+        fuel -= if lap == 5 { 4.0 } else { 3.0 };
     }
+    assert_eq!(f.count, 4);
+    assert_eq!(f.recent, Some(3.0));
+    assert_eq!(f.average, Some(3.25));
+    assert_eq!(f.energy, None);
+}
 
-    pub fn per_lap(&self, pick: impl Fn(&(f64, f64)) -> f64) -> Option<f64> {
-        let mut v: Vec<f64> = self.used.iter().map(pick).filter(|&u| u > 0.0).collect();
-        v.sort_by(f64::total_cmp);
-        let n = v.len();
-        (n > 0).then(|| (v[(n - 1) / 2] + v[n / 2]) / 2.0)
+#[test]
+fn dirty_scoring_samples_block_fuel_burn_at_the_line() {
+    let mut buf = vec![0; OBJECT_SIZE];
+    crate::mock::render(&mut buf, 12.0);
+    for reason in ["pit", "garage", "cut", "invalid", "sc", "yellow", "sector", "clean"] {
+        let mut s = decode::snapshot(&buf).unwrap();
+        let mut p = s.player.unwrap();
+        let pid = p.id;
+        let i = s.cars.iter().position(|c| c.id == pid).unwrap();
+        let mut engine = Engine::new(false);
+        s.info.game_phase = 5;
+        s.info.sector_flag = [0; 3];
+        s.cars[i].count_lap_flag = 2;
+        s.cars[i].last_lap_time = 100.0;
+        p.fuel = 50.0;
+        for lap in 1..=3 {
+            s.cars[i].total_laps = lap - 1;
+            engine.frame(&s, &p);
+            if lap == 2 {
+                let scoring = s.cars[i];
+                match reason {
+                    "pit" => s.cars[i].in_pits = 1,
+                    "garage" => s.cars[i].in_garage_stall = 1,
+                    "cut" => p.lap_invalidated = 1,
+                    "invalid" => s.cars[i].count_lap_flag = 1,
+                    "sc" => s.info.game_phase = 6,
+                    "yellow" => s.cars[i].under_yellow = 1,
+                    "sector" => s.info.sector_flag = [1,0,0],
+                    _ => {}
+                }
+                engine.frame(&s, &p);
+                s.cars[i] = scoring;
+                p.lap_invalidated = 0;
+                s.info.game_phase = 5;
+                s.info.sector_flag = [0; 3];
+            }
+            p.fuel -= 3.0;
+        }
+        assert_eq!(engine.fuel.count, u32::from(reason == "clean"), "{reason}");
     }
 }

@@ -8,7 +8,7 @@
 .shell aside small,.hero small{font-size:10px;letter-spacing:1.9px;font-weight:700;color:#8897ac;margin:20px 12px 8px}
 .shell aside button{justify-content:flex-start;padding:13px 14px;gap:13px;background:none;border-color:transparent;font-size:14px}
 .shell button.chosen,.shell aside button:hover{color:var(--cyan);background:#123144;border-color:#194258}
-.foot{display:flex;align-items:center;gap:9px;color:#8d9cb1;margin:auto 14px 0}
+.foot{font-size:12px;white-space:nowrap;display:flex;align-items:center;gap:9px;color:#8d9cb1;margin:auto 14px 0}
 .shell main{display:flex;flex-direction:column;min-width:0}
 .shell header,.heading,.title,.shell footer{display:flex;align-items:center;gap:10px}
 .shell header{position:relative;flex-wrap:wrap;padding:15px 26px;border-bottom:var(--border);background:#10141d}

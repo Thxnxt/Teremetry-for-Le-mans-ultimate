@@ -1,8 +1,13 @@
 //! Tauri shell: overlay window, tray, hotkeys, and the telemetry thread.
 
+mod recorder;
+mod laps;
+#[cfg(windows)]
+mod system;
+
 use lmu_telemetry::{Engine, State as Link};
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -16,12 +21,18 @@ const PERIOD: Duration = Duration::from_micros(16_667); // 60 Hz
 struct Flags {
     edit: AtomicBool,
     mock: AtomicBool,
+    hud: AtomicBool,
+    panel_hidden: AtomicBool,
+    hud_rate: AtomicU8,
+    panel_rate: AtomicU8,
 }
 
 #[derive(serde::Serialize, Clone, Copy)]
 struct UiState {
     edit: bool,
     mock: bool,
+    hud: bool,
+    panel_hidden: bool,
     updates_enabled: bool,
 }
 
@@ -30,6 +41,8 @@ fn ui_state(app: &AppHandle) -> UiState {
     UiState {
         edit: f.edit.load(Ordering::Relaxed),
         mock: f.mock.load(Ordering::Relaxed),
+        hud: f.hud.load(Ordering::Relaxed),
+        panel_hidden: f.panel_hidden.load(Ordering::Relaxed),
         updates_enabled: app.config().plugins.0.contains_key("updater"),
     }
 }
@@ -45,6 +58,8 @@ fn apply_edit(app: &AppHandle, edit: bool) -> tauri::Result<()> {
         w.set_ignore_cursor_events(!edit)?;
         if edit {
             w.show()?;
+            app.state::<Flags>().hud.store(true, Ordering::Relaxed);
+            app.state::<Flags>().panel_hidden.store(true, Ordering::Relaxed);
             w.set_focus()?;
         }
     }
@@ -70,7 +85,17 @@ fn switch_panel(app: &AppHandle, panel_visible: bool) -> tauri::Result<()> {
             hud.show()?;
         }
     }
-    Ok(())
+    let flags = app.state::<Flags>();
+    flags.hud.store(!panel_visible, Ordering::Relaxed);
+    flags.panel_hidden.store(!panel_visible, Ordering::Relaxed);
+    app.emit("ui-state", ui_state(app))
+}
+
+#[tauri::command]
+fn input_rate(window: tauri::WebviewWindow, rate: u8) {
+    let flags = window.state::<Flags>();
+    let target = if window.label() == WINDOW { &flags.hud_rate } else { &flags.panel_rate };
+    target.store(match rate { 30 | 60 => rate, _ => 0 }, Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -138,12 +163,46 @@ fn log(app: &AppHandle, line: &str) {
 
 fn telemetry_loop(app: AppHandle) {
     let mut engine = Engine::new(false);
+    let library = app.state::<laps::Library>();
+    let mut book = laps::Book::default();
     let mut shown = None;
-    let mut idle_ticks = 0u32;
+    let flags = app.state::<Flags>();
+    let rec = app.state::<recorder::Recorder>();
+    let mut tick = 0u32;
+    let mut deadline = Instant::now();
     loop {
         let started = Instant::now();
-        engine.set_mock(app.state::<Flags>().mock.load(Ordering::Relaxed));
+        let mock = flags.mock.load(Ordering::Relaxed);
+        engine.set_mock(mock);
+        // The webviews synthesize Monza locally. No shared-memory polling in demo.
+        if mock {
+            if shown.is_some() {
+                book = laps::Book::default();
+            }
+            shown = None;
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        }
+        let hud = flags.hud.load(Ordering::Relaxed);
+        let panel = !flags.panel_hidden.load(Ordering::Relaxed);
+        let a = if hud { flags.hud_rate.load(Ordering::Relaxed) } else { 0 };
+        let b = if panel { flags.panel_rate.load(Ordering::Relaxed) } else { 0 };
+        let delta = hud && library.mode.load(Ordering::Relaxed) != 0;
+        let stride = match a.max(b).max(if delta {30} else {0}) { 60 => 1, 30 => 2, _ => 6 };
         let msg = engine.tick(started);
+        if tick % 2 == 0 {
+            book.update(&app, &library, &engine, hud);
+        }
+        let recording = rec.active.load(Ordering::Relaxed);
+        if recording {
+            let mut link = rec.link.lock().unwrap();
+            let name = match msg.state { Link::Live => "Live", Link::Verifying => "Verifying", Link::Mismatch => "Mismatch", _ => "Waiting" };
+            if link.as_str() != name { *link = name.into(); }
+            let reads = engine.read_stats;
+            rec.count(0, reads.copied);
+            rec.count(1, reads.failed);
+            rec.count(2, reads.stale);
+        }
 
         let key = (msg.state, msg.caps, (msg.state != Link::Live).then(|| msg.detail.clone()));
         let changed = shown.as_ref() != Some(&key);
@@ -151,44 +210,72 @@ fn telemetry_loop(app: AppHandle) {
             log(&app, &format!("{:?}: {} {:?}", msg.state, msg.detail, msg.caps));
             shown = Some(key);
         }
-        // Live frames go out every tick. Status alone goes out twice a second.
-        idle_ticks = (idle_ticks + 1) % 30;
-        if msg.frame.is_some() || changed || idle_ticks == 0 {
-            let _ = app.emit("telemetry", &msg);
+        if let Some(f) = &msg.frame {
+            let inputs = (f.speed_kmh, f.gear, f.throttle, f.brake, f.clutch,
+                          f.steering_deg, f.abs_active, f.tc_active);
+            for (label, rate) in [(WINDOW, a), ("launcher", b)] {
+                if rate == 60 || (rate == 30 && tick % 2 == 0) {
+                    let ok = app.emit_to(label, "inputs", inputs).is_ok();
+                    if recording { rec.sent(label, true, ok); }
+                }
+            }
         }
-        // Send the current driving frame before its less frequent scoring update.
-        if changed || idle_ticks % 6 == 0 && msg.frame.is_some() {
-            let _ = app.emit("race", &engine.race);
+        // The launcher also records laps while hidden.
+        if changed || tick % 6 < stride && (msg.frame.is_some() || tick % 30 < stride) {
+            for label in ["launcher", WINDOW] {
+                if label == WINDOW && !hud { continue; }
+                let telemetry = app.emit_to(label, "telemetry", &msg);
+                let ok = app.emit_to(label, "race", &engine.race).is_ok();
+                if recording {
+                    rec.sent(label, false, ok);
+                    rec.count(7, telemetry.is_err());
+                }
+            }
         }
-        std::thread::sleep(PERIOD.saturating_sub(started.elapsed()));
+        tick = ((tick / stride + 1) * stride) % 30;
+        let period = PERIOD * stride;
+        deadline += period;
+        if deadline <= Instant::now() { deadline = Instant::now() + period; }
+        std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
     }
 }
 
 pub fn run() {
+    let debug_key = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyD);
     let edit_key = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyE);
     let hide_key = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyH);
 
     tauri::Builder::default()
+        .manage(recorder::Recorder::default())
         .manage(Flags::default())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(laps::Library::default())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, key, event| {
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
-                    if key == &edit_key {
+                    if key == &debug_key {
+                        let _ = app.emit_to("launcher", "debug-toggle", ());
+                    } else if key == &edit_key {
                         let _ = apply_edit(app, !ui_state(app).edit);
                     } else if key == &hide_key {
                         if let Some(w) = app.get_webview_window(WINDOW) {
-                            let _ = if w.is_visible().unwrap_or(true) { w.hide() } else { w.show() };
+                            let show = !w.is_visible().unwrap_or(true);
+                            if (if show { w.show() } else { w.hide() }).is_ok() {
+                                app.state::<Flags>().hud.store(show, Ordering::Relaxed);
+                                let _ = app.emit("ui-state", ui_state(app));
+                            }
                         }
                     }
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![get_ui_state, set_edit_mode, set_mock, can_auto_update, export_csv, show_launcher])
+        .invoke_handler(tauri::generate_handler![laps::session_laps, laps::delta_mode, recorder::record, recorder::debug_status, recorder::save_report, recorder::open_reports, input_rate, get_ui_state, set_edit_mode, set_mock, can_auto_update, export_csv, show_launcher])
         .setup(move |app| {
+            if app.config().plugins.0.contains_key("updater") {
+                app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
             let window = app.get_webview_window(WINDOW).ok_or("overlay window missing")?;
             if let Some(monitor) = window.primary_monitor()? {
                 let (p, s) = (monitor.position(), monitor.size());
@@ -206,8 +293,9 @@ pub fn run() {
             });
 
             // Another program may own a hotkey. The tray still works, so carry on.
-            for key in [edit_key, hide_key] {
+            for key in [edit_key, hide_key, debug_key] {
                 if let Err(e) = app.global_shortcut().register(key) {
+                    if key == debug_key { app.state::<recorder::Recorder>().conflict.store(true, Ordering::Relaxed); }
                     log(app.handle(), &format!("hotkey not registered: {e}"));
                 }
             }

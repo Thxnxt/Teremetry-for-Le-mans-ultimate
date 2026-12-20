@@ -4,15 +4,20 @@
   import type {Message,Race,UiState} from "./lib/types";
   import {catalog,type PanelId} from "./lib/catalog";
   import {layout,settings,save,reset,profiles,selectProfile,WIDGETS} from "./lib/layout.svelte";
-  import {pit,savePit,trackKey} from "./lib/pit.svelte";
+  import Strategy from "./widgets/Strategy.svelte";
+  import {desk,pit,savePit,trackKey} from "./lib/pit.svelte";
+  import Analysis from "./widgets/Analysis.svelte";
+  import Recorder from "./widgets/Recorder.svelte";
   import Panel from "./widgets/Panel.svelte";
   import {demo} from "./lib/demo";
   let {msg,race,ui,version,edit,toggle,show,updates,tools,web}:{
     msg:Message;race:Race|null;ui:UiState;version:string;edit:()=>void;toggle:()=>void;
     show:()=>void;updates:Snippet;tools:Snippet;web:boolean
   }=$props();
-  const nav=[["Overlays",Blocks],["Layouts",LayoutDashboard],["Settings",Settings2],["Diagnostics",Activity]] as const;
-  let page=$state("Overlays");
+  const nav=[["Overlays",Blocks],["Analysis",Activity],["Strategy",SlidersHorizontal],["Layouts",LayoutDashboard],["Settings",Settings2],["Diagnostics",Activity]] as const;
+  let page=$state(sessionStorage.getItem("lastDiagnostic")==="yes"?"Diagnostics":"Overlays");
+  $effect(()=>sessionStorage.setItem("lastDiagnostic",page==="Diagnostics"?"yes":"no"));
+  $effect(()=>{desk.page=page});
   let expanded=$state<PanelId|null>(null);
   let preview=$state<PanelId|null>(null);
   const sample=demo(1.8);
@@ -51,7 +56,7 @@
           <h2>{grid?.track??"Le Mans Ultimate"}</h2>
           <span>{driver?.car??"Waiting for scoring"} · {driver?.class??"—"}</span>
         </div>
-        <div class="heading"><h3>{settings.profile} layout</h3><span>{catalog.filter(c=>layout[c.id].visible).length} / 6 enabled</span></div>
+        <div class="heading"><h3>{settings.profile} layout</h3><span>{catalog.filter(c=>layout[c.id].visible).length} / {catalog.length} enabled</span></div>
         <div class="cards">
           {#each catalog as {id,title,icon:Icon}}
             {@const cfg=layout[id]}
@@ -62,7 +67,7 @@
               <div class="sample" class:disabled={!cfg.visible}>
                 <div class="tile" data-theme={cfg.theme} style:zoom={(id==="inputs" ? .50 : id==="standings" ? .61 : id==="tyres"||id==="relative" ? .79:.87)*(cfg.scale??settings.scale)}
                   style:background={'rgba(var(--surface,11,14,20),'+(cfg.opacity??settings.opacity)/100+')'}>
-                  <Panel {id} {f} race={grid} sample={msg.state!=="live"}/>
+                  {#if id!=="inputs" || !preview}<Panel {id} {f} race={grid} sample={msg.state!=="live"}/>{/if}
                 </div>
               </div>
               <footer>
@@ -71,6 +76,11 @@
               </footer>
               {#if expanded===id}
                 <div class="config">
+                  {#if id==="liveDelta"}
+                    <label>Reference<select bind:value={settings.reference} onchange={persist}>
+                      <option>Session Best</option><option>Personal Best</option><option>Demo Best</option>
+                    </select></label>
+                  {/if}
                   <label>Scale · {Math.round((cfg.scale??settings.scale)*100)}%
                     <input type="range" min=".5" max="1.5" step=".05" value={cfg.scale??settings.scale} oninput={e=>{cfg.scale=+e.currentTarget.value;save()}}/></label>
                   <label>Opacity · {cfg.opacity??settings.opacity}%
@@ -81,6 +91,10 @@
             </section>
           {/each}
         </div>
+      {:else if page==="Strategy"}
+        <Strategy mock={ui.mock}/>
+      {:else if page==="Analysis"}
+        <Analysis mock={ui.mock} {web}/>
       {:else if page==="Layouts"}
         <section class="box">
           <h3>Active layout · {settings.profile}</h3>
@@ -99,13 +113,18 @@
           <label>Planned fuel (L)<input type="number" min="0" max="250" bind:value={pit.litres} onchange={storePit}/></label>
           <label>Refuel rate (L/s)<input type="number" min="0.1" step=".1" bind:value={pit.rate} onchange={storePit}/></label>
           <label>Tyre change (s)<input type="number" min="0" bind:value={pit.tyreSeconds} onchange={storePit}/></label>
-          <label>Fuel reserve (laps)<select bind:value={settings.reserve} onchange={persist}>{#each [0,.5,1,2] as value}<option {value}>{value}</option>{/each}</select></label>
+          <label>Refresh Rate<select bind:value={settings.refresh} onchange={persist}>
+            <option value={30}>30 Hz (Low CPU)</option>
+            <option value={60}>60 Hz (Smooth)</option>
+          </select></label>
+          <label>Fuel reserve (laps)<select bind:value={settings.reserve} onchange={persist}>{#each [0,.5,1,1.5,2] as value}<option {value}>{value}</option>{/each}</select></label>
           <label>Class standings only<input type="checkbox" bind:checked={settings.classOnly} onchange={persist}/></label>
           <label>Thai spotter<input type="checkbox" bind:checked={settings.voice} onchange={persist}/></label>
           <label>Radar range (m)<select bind:value={settings.range} onchange={persist}>{#each [10,15,25,50] as value}<option {value}>{value}</option>{/each}</select></label>
           {@render tools()}
         </section>
       {:else}
+        <Recorder {web}/>
         <section class="box"><h3>LMU_Data</h3>
           <p>{web?"Browser preview · Shared memory unavailable":ui.mock?"Simulator active · Switch off Demo Mode to probe LMU_Data":msg.detail}</p>
           <div>Link <b>{msg.state}</b></div><div>Scored cars <b>{race?.entries.length??0}</b></div>

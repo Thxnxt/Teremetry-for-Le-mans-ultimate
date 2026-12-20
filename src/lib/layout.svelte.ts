@@ -1,4 +1,5 @@
 export const WIDGETS = [
+  { id: "liveDelta", name: "Live Delta" },
   { id: "pit", name: "Pit countdown" },
   { id: "delta", name: "Delta" },
   { id: "relative", name: "Relative" },
@@ -22,17 +23,19 @@ export const profiles = ["Default", "Practice", "Qualifying", "Race", "Endurance
 export type Profile = typeof profiles[number];
 export const settings = $state({
   profile: "Default" as Profile, auto: false, scale: 1, opacity: 82, range: 15,
-  classOnly: false, reserve: 1, voice: false, error: ""
+  reference: "Session Best", refresh: 60, classOnly: false, reserve: 1, voice: false, error: ""
 });
 const settingsKey = "teremety.settings.v2";
 try {
   const s = JSON.parse(localStorage.getItem(settingsKey) ?? "{}");
   if (profiles.includes(s.profile)) settings.profile = s.profile;
   for (const key of ["auto", "classOnly", "voice"] as const) settings[key] = s[key] === true;
+  if (["Session Best","Personal Best","Demo Best"].includes(s.reference)) settings.reference=s.reference;
+  if (s.refresh === 30) settings.refresh = 30;
   if (s.scale >= 0.6 && s.scale <= 1.5) settings.scale = Number(s.scale);
   if (s.opacity >= 20 && s.opacity <= 100) settings.opacity = Number(s.opacity);
   if ([10,15,25,50].includes(s.range)) settings.range = s.range;
-  if ([0,0.5,1,2].includes(s.reserve)) settings.reserve = s.reserve;
+  if ([0,0.5,1,1.5,2].includes(s.reserve)) settings.reserve = s.reserve;
 } catch {
   settings.error = "Settings unavailable";
 }
@@ -66,6 +69,7 @@ function defaults(): Layout {
   });
   const racing = settings.profile === "Race" || settings.profile === "Endurance";
   const result = {
+    liveDelta: at(w/2-161*fit, 40+230*fit),
     delta: at(w / 2 - 130, 40),
     pit: at((w-160*fit)/2, 40),
     relative: at(16, h - 215*fit - 60),
@@ -82,7 +86,7 @@ function defaults(): Layout {
   };
   result.gear.visible = result.delta.visible = result.session.visible = false;
   result.standings.visible = racing || settings.profile === "Default";
-  result.strategy.visible = racing;
+  result.strategy.visible = false;
   result.track.visible = settings.profile === "Endurance";
   result.map.visible = racing;
   result.radar.visible = racing;

@@ -1,7 +1,7 @@
 <script lang="ts">
   import Widget from "../lib/Widget.svelte";
   import { settings, sessionProfile } from "../lib/layout.svelte";
-  import { overlap, strategy, time } from "../lib/race";
+  import { overlap, time } from "../lib/race";
   import type { Frame, Race } from "../lib/types";
 
   import { Circuit } from "../lib/circuit";
@@ -10,7 +10,8 @@
   let map = $state.raw<ReturnType<Circuit["update"]>>(null);
   $effect(() => { map = race ? circuit.update(race, demo) : null; });
   const me = $derived(race?.entries.find(e => e.id === race?.driverId));
-  const plan = $derived(strategy(race?.plannedLaps ?? null, f?.fuel, settings.reserve));
+  import {outlook} from "../lib/pit.svelte";
+  const plan=$derived(outlook.data?.plan);
   const nearby = $derived(race?.contacts.filter(c => Math.hypot(c.right, c.ahead) <= settings.range) ?? []);
   const warning = $derived(overlap(race));
   const scale = $derived(70 / settings.range);
@@ -30,7 +31,7 @@
   <Widget id="strategy" {edit}>
     <div class="strategy">
       <b>Stint range <span>{number(plan?.range)} laps</span></b>
-      <div>To finish ~ <span>{number(race?.plannedLaps)} laps</span></div>
+      <div>To finish ~ <span>{number(plan?.laps)} laps</span></div>
       <div>Target (+{settings.reserve} lap) <span>{number(plan?.need)} L</span></div>
       <div>Total to add <span>{number(plan?.add)} L</span></div>
       <div>Fuel stops (min) <span>{plan?.stops ?? "—"}</span></div>

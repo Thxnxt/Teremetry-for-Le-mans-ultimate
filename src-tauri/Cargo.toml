@@ -1,6 +1,6 @@
 [package]
 name = "teremety"
-version = "0.4.1"
+version = "0.5.0-dev"
 edition = "2021"
 
 [build-dependencies]
@@ -17,3 +17,10 @@ serde = { version = "1", features = ["derive"] }
 [lib]
 name = "teremety"
 path = "src/lib.rs"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+  "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_Performance",
+  "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_WindowsProgramming"
+] }

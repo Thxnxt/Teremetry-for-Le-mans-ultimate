@@ -3,6 +3,7 @@
 
 pub mod decode;
 pub mod engine;
+pub mod lap;
 pub mod frame;
 #[rustfmt::skip]
 pub mod layout;

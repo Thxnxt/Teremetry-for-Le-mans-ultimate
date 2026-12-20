@@ -1,47 +1,81 @@
+import {probe} from "./profiler";
 import type {Frame} from "./types";
-import {demo} from "./demo";
+import {demoInputs} from "./demo";
 
-const seconds = 6;
-type Sample = {time:number;throttle:number;brake:number;abs:boolean};
-const history: Sample[] = [];
-let source: boolean | undefined;
-export const trace = $state({gas:"",brake:"",abs:""});
-
-function sample(f:Frame,time:number) {
-  return {time, throttle:f.throttle, brake:f.brake, abs:f.absActive};
+export type Input = Pick<Frame,"speedKmh"|"gear"|"throttle"|"brake"|"clutch"|"steeringDeg"|"absActive"|"tcActive">;
+export type Packet = [number,number,number,number,number|null,number,boolean,boolean];
+export const feed = $state({active:false, mock:false, consumers:0, epoch:performance.now()});
+let live:Input|null = null;
+export function receive(packet:Packet|null) {
+  if (!packet) { live=null; return; }
+  const [speedKmh,gear,throttle,brake,clutch,steeringDeg,absActive,tcActive]=packet;
+  live={speedKmh,gear,throttle,brake,clutch,steeringDeg,absActive,tcActive};
 }
 
-function draw(points:Sample[], now:number) {
-  let gas="", brake="", abs="";
-  for (const [i,p] of points.entries()) {
-    const x = Math.round(270*(1-(now-p.time)/seconds));
-    const point = (v:number) => x+","+Math.round(80-78*v);
-    const cmd = i===0?"M":"L";
-    gas += cmd+point(p.throttle);
-    brake += cmd+point(p.brake);
-    if(p.abs) abs += (points[i-1]?.abs?"L":"M")+point(p.brake);
+// Keep at most 6 seconds plus a left-edge sample. No reactive graph data.
+const capacity=384;
+export function animate(canvas:HTMLCanvasElement, hz:number, mock:boolean, epoch:number,
+                        initial:Input, paint:(v:Input)=>void) {
+  const ctx=canvas.getContext("2d");
+  if (!ctx) return;
+  const times=new Float64Array(capacity);
+  const gas=new Float32Array(capacity), brake=new Float32Array(capacity);
+  const abs=new Uint8Array(capacity);
+  let head=0, size=0, request=0, due=0, last=0;
+  const step=1000/hz;
+  const dpr=Math.min(2,window.devicePixelRatio);
+  canvas.width=Math.round(270*dpr);
+  canvas.height=Math.round(82*dpr);
+  ctx.scale(canvas.width/270,canvas.height/82);
+  ctx.lineWidth=2;
+  ctx.lineJoin="round";
+  function add(t:number,v:Input) {
+    times[head]=t;
+    gas[head]=v.throttle;
+    brake[head]=v.brake;
+    abs[head]=Number(v.absActive);
+    head=(head+1)%capacity;
+    size=Math.min(size+1,capacity);
   }
-  return {gas,brake,abs};
-}
-
-function example(now:number) {
-  return Array.from({length:180},(_,i)=>sample(demo((i-180)/30).frame,now+(i-180)/30));
-}
-export const exampleTrace = draw(example(0),0);
-
-export function recordInputs(f:Frame|null, mock:boolean) {
-  const now=performance.now()/1000;
-  const last=history.at(-1);
-  if (!f || source!==mock || (last && now-last.time>0.5)) {
-    history.length=0;
-    source=mock;
-    if (!f) {
-      Object.assign(trace,{gas:"",brake:"",abs:""});
-      return;
+  function line(c:CanvasRenderingContext2D,t:number,data:Float32Array,color:string,onlyAbs=false) {
+    c.beginPath();
+    let pen=false;
+    for(let k=size;k>0;k--) {
+      const i=(head+capacity-k)%capacity;
+      if(onlyAbs && !abs[i]) {pen=false;continue;}
+      const x=270-(t-times[i])*.045, y=80-data[i]*78;
+      if(pen) c.lineTo(x,y);
+      else c.moveTo(x,y);
+      pen=true;
     }
-    if (mock) history.push(...example(now));
-  } else if (last && now-last.time<0.025) return;
-  while(history.length && history[0].time<now-seconds) history.shift();
-  history.push(sample(f,now));
-  Object.assign(trace,draw(history,now));
+    c.strokeStyle=color;
+    c.stroke();
+  }
+  function frame(t:number) {
+    request=requestAnimationFrame(frame);
+    if(t<due-1) return;
+    const start=probe?performance.now():0;
+    if(!last || t-last>500) {
+      size=0;
+      due=t;
+      if(mock) for(let i=6*hz;i>0;i--) add(t-i*step,demoInputs((t-i*step-epoch)/1000));
+    }
+    due+=step;
+    if(due<=t) due=t+step;
+    last=t;
+    const v=mock?demoInputs((t-epoch)/1000):live;
+    if(!v) return;
+    add(t,v);
+    while(size>1 && times[(head+capacity-size+1)%capacity]<t-6000) size--;
+    const canvasStart=probe?performance.now():0;
+    ctx!.clearRect(0,0,270,82);
+    line(ctx!,t,gas,"#26e762");
+    line(ctx!,t,brake,"#ff384b");
+    line(ctx!,t,brake,"#ffbe39",true);
+    probe?.draw(start,canvasStart);
+    paint(v);
+  }
+  paint(initial);
+  request=requestAnimationFrame(frame);
+  return ()=>{cancelAnimationFrame(request);probe?.pause()};
 }

@@ -1,3 +1,9 @@
+@font-face {
+  font-family: Inter;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/inter-latin-wght-normal.woff2") format("woff2");
+}
 :root {
   --bg: rgba(12, 15, 20, 0.82);
   --line: rgba(255, 255, 255, 0.1);
@@ -7,7 +13,8 @@
   --bad: #ff4d5e;
   --warn: #ffb020;
   --accent: #4da3ff;
-  font-family: "Segoe UI", system-ui, sans-serif;
+  --ui-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Segoe UI", "Leelawadee UI", "Noto Sans Thai", sans-serif;
+  font-family: var(--ui-font);
   font-variant-numeric: tabular-nums;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -18,3 +25,9 @@ button {
   border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer;
 }
 button.on { background: var(--accent); color: #06111f; }
+
+/* Keep numeric columns stable even inside legacy widgets with font shorthands. */
+body, body * {
+  font-family: var(--ui-font) !important;
+  font-variant-numeric: tabular-nums !important;
+}

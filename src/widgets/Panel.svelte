@@ -1,16 +1,18 @@
 <script lang="ts">
+  import LiveDelta from "./LiveDelta.svelte";
   import Inputs from "./Inputs.svelte";
   import type {PanelId} from "../lib/catalog";
   import type {Frame,Race} from "../lib/types";
   import {settings} from "../lib/layout.svelte";
-  import {time,strategy} from "../lib/race";
-  import {pit,pitDistance} from "../lib/pit.svelte";
+  import {time} from "../lib/race";
+  import {outlook,pit,pitDistance} from "../lib/pit.svelte";
   let {id,f,race,sample=false}: {id:PanelId;f:Frame;race:Race|null;sample?:boolean}=$props();
   const me=$derived(race?.entries.find(c=>c.id===race?.driverId));
   const rows=$derived(race?.entries.filter(c=>!settings.classOnly || c.class===me?.class)??[]);
   const start=$derived(Math.max(0,Math.min(rows.findIndex(c=>c===me)-3,rows.length-7)));
   const distance=$derived(race ? pitDistance(race,sample):null);
-  const plan=$derived(strategy(race?.plannedLaps??null,f.fuel,settings.reserve));
+  const d=$derived(outlook.data);
+  const plan=$derived(d?.plan);
   const num=(n:number|null|undefined,d=1)=>n==null||!Number.isFinite(n)?"—":n.toFixed(d);
 </script>
 
@@ -30,12 +32,18 @@
 <div class="panel" class:horizontal={id==="inputs"} class:wide={id==="standings"}>
 {#if id==="inputs"}
   <Inputs {f} {sample}/>
+{:else if id==="liveDelta"}
+  <LiveDelta/>
 {:else if id==="fuel"}
-  <div class="row"><b>{num(f.fuel.litres)} <small>L</small></b><span>{num(f.fuel.lapsLeft)} laps left</span></div>
+  <div class="row"><b>{num(f.fuel.litres)} <small>L</small></b><span>{num(plan?.range??f.fuel.lapsLeft)} laps left</span></div>
   <div class="rail"><div style:width={Math.min(100,100*f.fuel.litres/f.fuel.capacity)+"%"}></div></div>
   <div class="row">Consumption <span>{num(f.fuel.perLap,2)} L/lap</span></div>
-  <div class="row gold">Fuel to add <span>{num(plan?.add)} L</span></div>
-  {#if f.fuel.energyPct!=null}<div class="row">Virtual energy <span>{num(f.fuel.energyPct)}%</span></div>{/if}
+  <div class="row gold">Fuel to add <span>{num(plan?.next)} L</span></div>
+  <div class="row">{plan?.ve?"VE "+num(f.fuel.energyPct)+"%":"VE: N/A · Fuel-only"} <span>{plan?.stops??"—"} {plan?.stops===1?"stop":"stops"}</span></div>
+  {#if pit.extended}
+    <div class="row">Skip stop <span>{plan?.save!=null?"−"+num(plan.save,2)+" L/lap":"N/A"}</span></div>
+    <div class="row gold">Est. <span>{d?.call??"—"}</span></div>
+  {/if}
 {:else if id==="standings"}
   <table><thead><tr><th>P</th><th>Class</th><th>Driver</th><th>Car</th><th>Gap</th><th>Last</th><th>Pit</th></tr></thead>
   <tbody>{#each rows.slice(start,start+7) as car,i}
@@ -66,9 +74,13 @@
 {:else}
   <div class="row gold"><span>{me?.inPits?"IN PIT":"PIT BRAKE"}</span><b>{me?.inPits?"—":distance==null?"Set marker":num(distance,0)+" m"}</b></div>
   <div class="rail"><div style:width={distance==null||me?.inPits?"0%":Math.max(0,100-distance/10)+"%"} style="background:#ffb83e"></div></div>
-  <div class="row">Refuel · {pit.litres} L <span>~{num(pit.litres/pit.rate)} s</span></div>
-  <div class="row">Tyre change <span>~{pit.tyreSeconds} s</span></div>
-  <div class="row">Est. sequential <span>~{num(pit.litres/pit.rate+pit.tyreSeconds)} s</span></div>
+  <div class="row">{pit.sequential?"Seq.":"Simul."} · {num(d?.fill)} L <span>~{num(d?.stop.stationary)} s service</span></div>
+  <div class="row">Window <span>{plan?.earliest??"—"} → {plan?.recommended??"—"} → {plan?.stops?plan.latest:"—"}</span></div>
+  <div class="row gold">Est. <span>{d?.call??"—"}</span></div>
+  {#if pit.extended}
+    <div class="row">Rejoin ~P{d?.rejoin?.position??"—"} <span>Loss {num(d?.loss)} s</span></div>
+    <div class="row">Under / Over <span>{num(d?.battle?.under)} / {num(d?.battle?.over)} s</span></div>
+  {/if}
 {/if}
 </div>
 

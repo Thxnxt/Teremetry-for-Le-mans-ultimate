@@ -49,6 +49,9 @@ pub struct Tyre {
 pub struct Fuel {
     pub litres: f64,
     pub capacity: f64,
+    pub clean_count: u32,
+    pub session_burn: Option<f64>,
+    pub clean_pace: Option<f64>,
     pub per_lap: Option<f64>,
     pub laps_left: Option<f64>,
     pub energy_pct: Option<f64>,

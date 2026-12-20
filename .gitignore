@@ -7,3 +7,9 @@ src-tauri/gen/
 *.bin
 *.key
 *.key.pub
+Teremety-*/
+*.zip
+*.exe
+*.msi
+*.log
+*.env*

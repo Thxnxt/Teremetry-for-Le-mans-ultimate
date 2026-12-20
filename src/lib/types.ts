@@ -14,6 +14,7 @@ export interface Entry {
   inPits: boolean;
   last: number | null;
   best: number | null;
+  completedLaps: number;
   progress: number | null;
   position: [number, number] | null;
   status: number;
@@ -29,6 +30,10 @@ export interface Race {
   elapsed: number;
   remaining: number | null;
   pace: number | null;
+  leaderLaps: number | null;
+  leaderLapDist: number | null;
+  leaderPace: number | null;
+  maxLaps: number | null;
   plannedLaps: number | null;
   flag: string;
   contacts: { right: number; ahead: number; angle: number; class: string }[];
@@ -46,6 +51,9 @@ export interface Tyre {
 export interface Fuel {
   litres: number;
   capacity: number;
+  cleanCount: number;
+  sessionBurn: number | null;
+  cleanPace: number | null;
   perLap: number | null;
   lapsLeft: number | null;
   energyPct: number | null;
@@ -91,5 +99,7 @@ export interface Message {
 export interface UiState {
   edit: boolean;
   mock: boolean;
+  hud?: boolean;
+  panel_hidden?: boolean;
   updates_enabled: boolean;
 }

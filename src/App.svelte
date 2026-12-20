@@ -1,10 +1,13 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { invoke, isTauri } from "@tauri-apps/api/core";
   import { getCurrentWindow } from "@tauri-apps/api/window";
+  import {attachRecorder,debug} from "./lib/recorder.svelte";
+  import {probe} from "./lib/profiler";
   import Launcher from "./Launcher.svelte";
+  import {pit,desk,startStrategy} from "./lib/pit.svelte";
   import {demo} from "./lib/demo";
-  import {recordInputs} from "./lib/inputs.svelte";
+  import {feed,receive,type Packet} from "./lib/inputs.svelte";
   import {catalog} from "./lib/catalog";
   import Panel from "./widgets/Panel.svelte";
 
@@ -14,7 +17,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { check, type Update } from "@tauri-apps/plugin-updater";
   import Widget from "./lib/Widget.svelte";
-  import { reset, settings, selectProfile, sessionProfile } from "./lib/layout.svelte";
+  import { layout, reset, settings, selectProfile, sessionProfile } from "./lib/layout.svelte";
   import type { Message, UiState, Race } from "./lib/types";
   import { overlap, time } from "./lib/race";
   import { History } from "./lib/history";
@@ -159,36 +162,68 @@
     }
   }
 
-  onMount(() => {
-    if(web) ui.mock = true;
-    const demoStart = Date.now();
-    let lastSample = 0;
-    const timer = setInterval(()=>{
-      if (!ui.mock) return;
-      const data=demo((Date.now()-demoStart)/1000);
-      recordInputs(data.frame,true);
+  $effect(()=>{
+    if(web || launcher) return;
+    const enabled=ui.hud && !ui.mock && layout.liveDelta.visible && settings.reference!=="Demo Best";
+    void invoke("delta_mode",{mode:enabled?(settings.reference==="Personal Best"?2:1):0});
+  });
+  $effect(()=>{
+    const panel=launcher && !webHud;
+    const visible=layout.fuel.visible || layout.pit.visible;
+    if(!feed.active) return;
+    if(panel ? !(desk.page==="Strategy" || (desk.page==="Overlays" && visible))
+      : !(visible || layout.strategy.visible)) return;
+    return untrack(()=>startStrategy(()=>({r:race,f:msg.frame,mock:ui.mock,margin:settings.reserve})));
+  });
+  let documentVisible=$state(!document.hidden);
+  $effect(()=>{
+    feed.active=documentVisible && (web || (launcher ? !ui.panel_hidden : !!ui.hud))
+      && (ui.mock || msg.state==="live");
+    feed.mock=ui.mock;
+  });
+  $effect(()=>{
+    if(web) return;
+    if(!feed.active) receive(null);
+    const rate=feed.active && !feed.mock && feed.consumers ? settings.refresh : 0;
+    void invoke("input_rate",{rate}).catch(console.error);
+  });
+  $effect(()=>{
+    if(!ui.mock || !feed.active) return;
+    function updateDemo(){
+      const data=demo((performance.now()-feed.epoch)/1000,pit.scenario);
       msg={state:"mock",detail:"Monza demo",frame:data.frame};
-      if (Date.now()-lastSample>=96) {
-        lastSample=Date.now();
-        onRace(data.race);
-      }
-    },33);
-    if(web) return ()=>clearInterval(timer);
+      onRace(data.race);
+    }
+    untrack(updateDemo);
+    const timer=setInterval(updateDemo,100);
+    return ()=>clearInterval(timer);
+  });
+  onMount(() => {
+    const visibility=()=>documentVisible=!document.hidden;
+    document.addEventListener("visibilitychange",visibility);
+    if(web) {
+      ui.mock=true;
+      return ()=>document.removeEventListener("visibilitychange",visibility);
+    }
+    const detach=attachRecorder(launcher,()=>ui);
     getVersion().then((version) => (appVersion = version));
     const unlisten = [
+      listen<Packet>("inputs", e=>{if (!ui.mock) receive(e.payload)}),
       listen<Message>("telemetry", (e) => {
         if(ui.mock || e.payload.state==="mock") return;
         msg = e.payload;
-        recordInputs(msg.frame,false);
+        if(!msg.frame) receive(null);
         if (!msg.frame) onRace(null);
       }),
       listen<Race | null>("race", (e) => {if(!ui.mock) onRace(e.payload)}),
       listen("check-updates",()=>{if(launcher) void checkForUpdates()}),
       listen<UiState>("ui-state", (e) => {
         if (ui.mock !== e.payload.mock) {
+          receive(null);
           msg = {state:"waiting", detail:"Switching data source", frame:null};
           onRace(null);
         }
+        probe?.visibility(!!e.payload.hud);
         ui = e.payload;
         if (!ui.edit) comparing = false;
       }),
@@ -208,13 +243,16 @@
       }
     });
     return () => {
-      clearInterval(timer);
+      document.removeEventListener("visibilitychange",visibility);
+      detach();
       unlisten.forEach((p) => p.then((off) => off()));
     };
   });
 </script>
 
-{#if launcher && !webHud}
+{#if !web && (launcher ? ui.panel_hidden : !ui.hud)}
+  <!-- Continue lap recording without updating a hidden view. -->
+{:else if launcher && !webHud}
   <Launcher {msg} {race} {ui} version={appVersion} edit={()=>setEdit(true)} toggle={setDemo} show={()=>control(false)} {web}>
     {#snippet updates()}
       <button disabled={updateBusy} onclick={checkForUpdates}>Check for Updates</button>
@@ -238,6 +276,7 @@
   </Launcher>
   {#if comparing}<Compare {history} close={()=>comparing=false}/>{/if}
 {:else}
+  {#if debug.phase}<div class="rec">{debug.phase} · {debug.progress}s</div>{/if}
   {#if web || ui.mock || ui.edit}<div class="track-bg"></div>{/if}
   {#if msg.frame || ui.edit || web}
     {#each catalog as {id}}
@@ -261,6 +300,7 @@
 {/if}
 
 <style>
+  .rec {position:fixed;right:14px;top:14px;z-index:100;pointer-events:none;color:white;background:#111822e6;font-size:12px;padding:6px 10px;border-radius:6px;border-left:3px solid #ff455e}
   .dock,.notice {display:flex;align-items:center;gap:10px;background:#131822ed;color:white;z-index:30;font-size:13px;padding:7px 12px;border:1px solid #33536b;border-radius:8px}
   .dock {position:fixed;bottom:6px;left:50%;transform:translateX(-50%)}
   .notice {order:9;flex:1 0 100%;justify-content:center}

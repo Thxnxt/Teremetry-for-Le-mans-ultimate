@@ -5,19 +5,20 @@ use serde::Serialize;
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
-    id: i32,
+    pub id: i32,
     name: String,
-    car: String,
+    pub car: String,
     gap: Option<f64>,
     laps_down: i32,
-    class: String,
+    pub class: String,
     place: u8,
     pits: i16,
     penalties: i16,
     in_pits: bool,
     last: Option<f64>,
     best: Option<f64>,
-    progress: f64,
+    completed_laps: i32,
+    progress: Option<f64>,
     position: Option<[f64; 2]>,
     status: i8,
 }
@@ -40,9 +41,13 @@ pub struct Race {
     pub remaining: Option<f64>,
     pub lap: i32,
     pub pace: Option<f64>,
+    pub leader_laps: Option<i32>,
+    pub leader_lap_dist: Option<f64>,
+    pub leader_pace: Option<f64>,
     pub distance: f64,
     pub length: f64,
     pub elapsed: f64,
+    pub max_laps: Option<i32>,
     pub planned_laps: Option<f64>,
     pub contacts: Vec<Contact>,
     pub entries: Vec<Entry>,
@@ -107,9 +112,65 @@ fn contact(me: &LMUVehicleScoring, other: &LMUVehicleScoring) -> Option<Contact>
     })
 }
 
+// Latch short cautions and pit visits between scoring updates. Never credit
+// a partial lap after connecting, changing leaders or losing a scoring packet.
+#[derive(Default)]
+pub struct LeaderHistory {
+    previous: Option<(i32, i16)>,
+    dirty: bool,
+    recent: [f64; 3],
+    count: usize,
+}
+
+impl LeaderHistory {
+    fn observe(&mut self, s: &Snapshot, car: &LMUVehicleScoring) -> Option<f64> {
+        let (id, laps) = (car.id, car.total_laps);
+        let bad = !matches!(flag(&s.info, car), "GREEN" | "BLUE")
+            || car.count_lap_flag != 2 || car.in_pits != 0 || car.in_garage_stall != 0;
+        match self.previous {
+            Some((old, n)) if old == id && n == laps => self.dirty |= bad,
+            Some((old, n)) if old == id && n.checked_add(1) == Some(laps) => {
+                if laps > 1 && !self.dirty && !bad {
+                    if let Some(t) = pace(car.last_lap_time) {
+                        self.recent.rotate_right(1);
+                        self.recent[0] = t;
+                        self.count = (self.count + 1).min(3);
+                    }
+                }
+                self.dirty = bad;
+            }
+            _ => { self.count = 0; self.dirty = true; }
+        }
+        self.previous = Some((id, laps));
+        if bad || self.count < 2 { return None; }
+        let mut times = self.recent;
+        times[..self.count].sort_by(f64::total_cmp);
+        match self.count {
+            2 if times[1] <= times[0] * 1.15 => Some((times[0] + times[1]) / 2.0),
+            3 if times[1] <= times[0] * 1.15 || times[2] <= times[1] * 1.15 => Some(times[1]),
+            _ => None,
+        }
+    }
+
+    pub fn read(&mut self, s: &Snapshot, me: &LMUVehicleScoring) -> Race {
+        let leader = s.cars.iter().find(|c| c.place == 1 && c.finish_status < 2 && c.total_laps >= 0);
+        if leader.is_none() { *self = Self::default(); }
+        let clean = leader.and_then(|c| self.observe(s, c));
+        build_race(s, me, leader, clean)
+    }
+}
+
+#[cfg(test)]
 pub fn read_race(s: &Snapshot, me: &LMUVehicleScoring) -> Race {
+    LeaderHistory::default().read(s, me)
+}
+
+fn build_race(s: &Snapshot, me: &LMUVehicleScoring, leader: Option<&LMUVehicleScoring>, leader_pace: Option<f64>) -> Race {
     let info = &s.info;
     let length = info.lap_dist;
+    let leader_laps = leader.map(|c| i32::from(c.total_laps));
+    let leader_lap_dist = leader.map(|c| c.lap_dist)
+        .filter(|&d| length.is_finite() && d >= 0.0 && d < length);
     let elapsed = info.current_et;
     let remaining = f64::from(info.session_time_remaining);
     let remaining = if remaining > 0.0 || info.game_phase == 8 {
@@ -130,7 +191,16 @@ pub fn read_race(s: &Snapshot, me: &LMUVehicleScoring) -> Race {
     let by_time = remaining
         .zip(pace)
         .filter(|(seconds, _)| *seconds > 0.0)
-        .map(|(seconds, lap)| (seconds / lap + fraction).ceil() - fraction);
+        .map(|(seconds, lap)| {
+            let horizon = match (leader_laps, leader_lap_dist, leader_pace) {
+                (Some(n), Some(d), Some(t)) => {
+                    let at = f64::from(n) + d / length;
+                    ((at + seconds / t - 1e-8).ceil() - at) * t
+                }
+                _ => seconds,
+            };
+            (horizon / lap + fraction - 1e-8).ceil() - fraction
+        });
     let planned_laps = match (by_laps, by_time) {
         _ if !(10..=13).contains(&info.session)
             || info.game_phase != 5
@@ -165,7 +235,9 @@ pub fn read_race(s: &Snapshot, me: &LMUVehicleScoring) -> Race {
             in_pits: c.in_pits != 0,
             last: self::pace(c.last_lap_time),
             best: self::pace(c.best_lap_time),
-            progress: (c.lap_dist / length).rem_euclid(1.0),
+            completed_laps: i32::from(c.total_laps),
+            progress: (length.is_finite() && length > 0.0 && c.lap_dist.is_finite())
+                .then(|| (c.lap_dist / length).rem_euclid(1.0)),
             position: (c.in_garage_stall == 0 && c.pos.x.is_finite() && c.pos.z.is_finite()
                 && c.pos.x.abs() < 1e6 && c.pos.z.abs() < 1e6)
                 .then_some([c.pos.x, c.pos.z]),
@@ -181,11 +253,83 @@ pub fn read_race(s: &Snapshot, me: &LMUVehicleScoring) -> Race {
         remaining,
         lap: completed + 1,
         pace,
+        leader_laps,
+        leader_lap_dist,
+        leader_pace,
         distance: me.lap_dist,
         length,
         elapsed,
+        max_laps: by_laps.map(|_| limit),
         planned_laps,
         contacts,
         entries,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn grid() -> Snapshot {
+        let mut buf = vec![0; crate::decode::OBJECT_SIZE];
+        crate::mock::render(&mut buf, 12.0);
+        let mut s = crate::decode::snapshot(&buf).unwrap();
+        s.info.lap_dist = 5000.0;
+        s.info.session_time_remaining = 80.0;
+        s.info.max_laps = i32::MAX;
+        s.cars[11].place = 12;
+        s.cars[0].place = 1; // Hypercar, player is car 1 (LMGT3).
+        s.cars[0].lap_dist = 2500.0;
+        s.cars[0].count_lap_flag = 2;
+        s.cars[0].last_lap_time = 90.0;
+        s.cars[1].estimated_lap_time = 110.0;
+        s.cars[1].total_laps = 8;
+        s.cars[1].lap_dist = 500.0;
+        s
+    }
+    #[test]
+    fn overall_leader_sets_timed_horizon_only_after_clean_laps() {
+        let mut s = grid();
+        let me = s.cars[1];
+        let mut h = LeaderHistory::default();
+        for n in 10..=13 {
+            s.cars[0].total_laps = n;
+            let r = h.read(&s, &me);
+            assert_eq!(r.leader_laps, Some(i32::from(n)));
+            assert_eq!(r.leader_lap_dist, Some(2500.0));
+            if n < 13 {
+                assert_eq!(r.leader_pace, None);
+                assert_eq!(r.planned_laps, Some(0.9));
+            } else {
+                assert_eq!(r.leader_pace, Some(90.0));
+                assert_eq!(r.planned_laps, Some(1.9));
+            }
+        }
+        s.cars[0].in_pits = 1;
+        assert_eq!(h.read(&s,&me).leader_pace, None);
+        s.cars[0].in_pits = 0;
+        s.cars[0].id = 42;
+        assert_eq!(h.read(&s,&me).leader_pace, None);
+        s.cars[0].place = 0;
+        assert_eq!(h.read(&s,&me).leader_laps, None);
+    }
+
+    #[test]
+    fn wrapped_progress_survives_lapped_gap_reset() {
+        let mut s = grid();
+        s.cars[1].lap_dist = 4990.0;
+        s.cars[1].laps_behind_leader = 3;
+        s.cars[1].time_behind_leader = f64::NAN;
+        let r = read_race(&s,&s.cars[1]);
+        let c = r.entries.iter().find(|e| e.id == 1).unwrap();
+        assert_eq!(c.progress, Some(0.998));
+        assert_eq!(c.gap, None);
+        assert_eq!(c.laps_down, 3);
+        s.cars[1].lap_dist = 5010.0;
+        s.cars[1].total_laps = 9;
+        s.cars[1].time_behind_leader = 0.0;
+        let r = read_race(&s,&s.cars[1]);
+        let c = r.entries.iter().find(|e| e.id == 1).unwrap();
+        assert!((c.progress.unwrap()-0.002).abs() < 1e-9);
+        assert_eq!(c.completed_laps, 9);
     }
 }

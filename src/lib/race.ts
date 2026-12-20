@@ -1,4 +1,4 @@
-import type { Race, Fuel } from "./types";
+import type { Race } from "./types";
 
 export function time(value: number | null, precise = false) {
   if (value == null || !Number.isFinite(value)) return "—";
@@ -18,15 +18,4 @@ export function overlap(race: Race | null) {
   }
   if (left && right) return "BOTH";
   return left ? "LEFT" : right ? "RIGHT" : "";
-}
-
-export function strategy(laps: number | null, fuel: Fuel | undefined, reserve: number) {
-  if (!fuel) return null;
-  const range = Math.min(fuel.lapsLeft ?? Infinity, fuel.energyLapsLeft ?? Infinity);
-  if (laps == null || laps <= 0 || !fuel.perLap) return { range, need: null, add: null, save: null, stops: null };
-  const need = (laps + reserve) * fuel.perLap;
-  const add = Math.max(0, need - fuel.litres);
-  const save = Math.max(0, add / laps);
-  const stops = fuel.capacity > 0 ? Math.ceil(add / fuel.capacity) : null;
-  return { range, need, add, save, stops };
 }

@@ -281,13 +281,13 @@ mod tests {
     #[test]
     fn fuel_ignores_partial_and_refuel_laps() {
         let mut f = FuelTracker::default();
-        f.update(1, 50.0, 0.0, false); // joined mid-lap
-        f.update(2, 49.0, 0.0, false);
-        assert_eq!(f.per_lap(|u| u.0), None);
-        f.update(3, 46.0, 0.0, false); // used 3.0
-        f.update(3, 80.0, 0.0, false); // refuel
-        f.update(4, 78.0, 0.0, false);
-        f.update(5, 75.0, 0.0, false); // used 3.0
-        assert_eq!(f.per_lap(|u| u.0), Some(3.0));
+        f.observe(1, 50.0, None, false, 100.0); // joined mid-lap
+        f.observe(2, 49.0, None, false, 100.0);
+        assert_eq!(f.recent, None);
+        f.observe(3, 46.0, None, false, 100.0); // used 3.0
+        f.observe(3, 80.0, None, false, 100.0); // refuel
+        f.observe(4, 78.0, None, false, 100.0);
+        f.observe(5, 75.0, None, false, 100.0); // used 3.0
+        assert_eq!(f.recent, Some(3.0));
     }
 }
