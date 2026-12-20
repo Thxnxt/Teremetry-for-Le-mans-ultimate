@@ -1,0 +1,18 @@
+[package]
+name = "teremety"
+version = "0.1.0"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+lmu-telemetry = { path = "../crates/lmu-telemetry" }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-updater = "2"
+serde = { version = "1", features = ["derive"] }
+
+[lib]
+name = "teremety"
+path = "src/lib.rs"

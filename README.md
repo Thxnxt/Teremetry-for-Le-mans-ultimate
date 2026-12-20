@@ -1,0 +1,118 @@
+# Teremety (MVP)
+
+Live HUD overlay for Le Mans Ultimate: Tauri 2 + Rust + Svelte.
+
+## Set up (Windows 10/11, once)
+
+1. Install [Rust](https://rustup.rs) (MSVC toolchain), [Node.js 22+](https://nodejs.org)
+   and the Visual Studio Build Tools with "Desktop development with C++".
+2. WebView2 is usually present. If the app will not start, install the WebView2 Runtime.
+3. In LMU: enable **Enable Plugins** in Settings > Gameplay, restart the game,
+   and use **Borderless** window mode. No plugin DLL is needed.
+
+## Phase 0: verify the memory layout first
+
+Get in a car on track, then:
+
+    cargo run -p lmu-telemetry --bin lmu-diag
+
+You want `RESULT : PASS`. Then compare RPM, speed, gear, fuel, tyre pressures and
+brake temperatures with the in-game screens. PASS means the values are plausible,
+not that every field is right.
+
+| Option | Use |
+| --- | --- |
+| `--watch` | Repeat twice a second (second monitor) |
+| `--dump snap.bin` | Save a snapshot. It holds names, Steam IDs, server IP and paths: keep it private |
+| `--file snap.bin` | Decode a saved snapshot |
+| `--mock` | Run the checks on demo data |
+
+## Run
+
+    npm install
+    npm run tauri dev      # development
+    npm run tauri build    # installer in target/release/bundle/nsis/
+
+| Control | Action |
+| --- | --- |
+| Ctrl+Shift+E | Edit mode (click-through off): drag, hide and show widgets |
+| Ctrl+Shift+H | Hide or show the overlay |
+| Tray icon | Edit mode, demo data, reset layout, quit |
+
+Demo data: tray > **Demo data on/off**. Fuel per lap appears after one full
+demo lap (about 40 s), and in the game after your first full clean lap.
+
+Without the game, you can also test the real shared-memory path:
+`cargo run -p lmu-telemetry --example fake_lmu` (close LMU first).
+
+## Publish Windows updates
+
+Branch builds attach an installer to the Actions run. Stable version tags such
+as `v0.1.0` build a signed NSIS installer and attach it with `latest.json` to a
+draft GitHub Release. Publish the draft after testing the installer.
+
+1. Use a repository with public release downloads. The updater reads
+   `releases/latest/download/latest.json` from the repository that built it.
+2. Generate a signing key outside the checkout with
+   `npm run tauri signer generate -- -w ../teremety-updater.key`. Back up the
+   private key securely. Set the repository variable `TAURI_UPDATER_PUBLIC_KEY`
+   to the contents of the `.pub` file. Set the repository secrets
+   `TAURI_SIGNING_PRIVATE_KEY` to the private key contents and
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to its password.
+3. Match the version in `package.json`, `package-lock.json`,
+   `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`. Refresh the Cargo
+   lockfile, commit the version change, and push the corresponding tag.
+4. Install the first GitHub Release build once. It checks for updates when
+   launched. Open **App updates** from the tray (or enter edit mode) and select
+   **Install update & restart** when an update is available. The app verifies
+   the installer signature before starting the upgrade.
+
+Test two consecutive releases on Windows before distribution. Install the
+older build, move a widget, publish the newer build, then verify the version
+and widget position after updating and restarting. Regular branch builds
+have no update endpoint.
+
+## How crashes and bad data are prevented
+
+| Risk | Guard |
+| --- | --- |
+| Layout drift in Rust | Compile-time size and `offset_of!` assertions for every field |
+| Unaligned or dangling reads | Copy to an owned buffer, then `read_unaligned` with bounds checks |
+| Invalid bit patterns | No `bool` or enums in the raw structs |
+| Mapping too small | `VirtualQuery` region check (page-rounded, so it catches only large differences) |
+| Torn reads | Two copies must match |
+| Changed game layout | Value checks every frame (ranges, unit orientation vectors, scoring/telemetry agree). HUD is hidden on failure |
+| Missing fields | Capability probe; widgets collapse (3 zones > 1 temperature > nothing) |
+
+Limits:
+
+- `LMU_Data` has **no layout version and no update counters** (`mVersionUpdateBegin/End`
+  belong to the older rF2 plugin). `gameVersion` is shown and logged.
+- The layout comes from the community mirror
+  [TinyPedal/pyLMUSharedMemory](https://github.com/TinyPedal/pyLMUSharedMemory) (MIT),
+  not from the official header. `tools/verify_header.cpp` compares it with yours.
+- The game's own shared-memory lock is not used yet.
+
+After a game update that changes the layout: update the mirror, run
+`python tools/gen_layout.py <folder containing pyLMUSharedMemory>`, rebuild,
+and run `lmu-diag` again. (On PowerShell the command is `python`, the same.)
+
+Log file: `%LOCALAPPDATA%\app.teremety.overlay\logs\teremety.log`
+
+## Assumptions to confirm in game
+
+- Tyre wear: 1.0 means new.
+- Tyre zones are left/centre/right across the car, not inner/outer.
+- Relative gaps are estimates from each car's time into its lap (scoring, about 5 Hz).
+- Delta is the game's own `mDeltaBest`.
+- Tyre colour thresholds (70-100 °C) are generic.
+
+## Troubleshooting
+
+- **Nothing over the game:** use Borderless, not exclusive fullscreen. Primary monitor only for now.
+- **Hotkey ignored:** another program owns it, or LMU runs as administrator. Use the tray.
+- **"Not found":** Enable Plugins is off, or the game was not restarted.
+
+## Not in this MVP
+
+Lap recording, graphs, corner analysis, pit strategy, standings, flags and radar.
