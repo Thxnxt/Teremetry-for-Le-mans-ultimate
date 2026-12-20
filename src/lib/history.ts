@@ -8,11 +8,15 @@ export class History {
   private previous = -Infinity;
   laps: {lap: number; seconds: number}[] = [];
   private lap = 0;
+  length = 0;
+  track = "";
 
   get count() { return this.samples.length; }
 
   record(race: Race, frame: Frame, mock: boolean) {
-    const key = JSON.stringify([race.track, race.driverId, race.session, mock]);
+    const key = JSON.stringify([race.track, race.length, race.driverId, race.session, mock]);
+    this.length = race.length;
+    this.track = race.track;
     if (key !== this.key || race.elapsed < this.previous - 0.5) {
       this.samples = [];
       this.cursor = 0;
