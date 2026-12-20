@@ -75,6 +75,31 @@ fn set_mock(app: AppHandle, mock: bool) -> Result<(), String> {
     apply_mock(&app, mock).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+async fn export_csv(app: AppHandle, rows: Vec<[f64; 11]>) -> Result<String, String> {
+    if rows.is_empty() || rows.len() > 18_000 || rows.iter().flatten().any(|n| !n.is_finite()) {
+        return Err("Invalid telemetry samples".into());
+    }
+    let dir = app.path().document_dir().map_err(|e| e.to_string())?.join("Teremety");
+    tauri::async_runtime::spawn_blocking(move || -> std::io::Result<String> {
+        std::fs::create_dir_all(&dir)?;
+        let stamp = std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_millis();
+        let path = dir.join(format!("telemetry-{stamp}.csv"));
+        let mut csv = String::from("session_s,lap,distance_m,speed_kmh,gear,rpm,throttle,brake,steering,fuel_l,demo\n");
+        for row in rows {
+            csv.push_str(&row.map(|n| n.to_string()).join(","));
+            csv.push('\n');
+        }
+        let mut file = std::fs::File::create_new(&path)?;
+        if let Err(error) = file.write_all(csv.as_bytes()).and_then(|_| file.sync_all()) {
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            return Err(error);
+        }
+        Ok(path.display().to_string())
+    }).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
 fn log(app: &AppHandle, line: &str) {
     eprintln!("{line}");
     let Ok(dir) = app.path().app_log_dir() else { return };
@@ -105,6 +130,10 @@ fn telemetry_loop(app: AppHandle) {
         if msg.frame.is_some() || changed || idle_ticks == 0 {
             let _ = app.emit_to(WINDOW, "telemetry", &msg);
         }
+        // Send the current driving frame before its less frequent scoring update.
+        if changed || idle_ticks % 6 == 0 && msg.frame.is_some() {
+            let _ = app.emit_to(WINDOW, "race", &engine.race);
+        }
         std::thread::sleep(PERIOD.saturating_sub(started.elapsed()));
     }
 }
@@ -132,7 +161,7 @@ pub fn run() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![get_ui_state, set_edit_mode, set_mock, can_auto_update])
+        .invoke_handler(tauri::generate_handler![get_ui_state, set_edit_mode, set_mock, can_auto_update, export_csv])
         .setup(move |app| {
             let window = app.get_webview_window(WINDOW).ok_or("overlay window missing")?;
             if let Some(monitor) = window.primary_monitor()? {

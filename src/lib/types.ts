@@ -1,6 +1,36 @@
 // Mirrors crates/lmu-telemetry/src/frame.rs
 export type LinkState = "waiting" | "verifying" | "live" | "mock" | "mismatch";
 
+export interface Entry {
+  id: number;
+  name: string;
+  class: string;
+  place: number;
+  pits: number;
+  penalties: number;
+  inPits: boolean;
+  last: number | null;
+  best: number | null;
+  progress: number | null;
+  status: number;
+}
+
+export interface Race {
+  session: number;
+  track: string;
+  driverId: number;
+  lap: number;
+  distance: number | null;
+  length: number;
+  elapsed: number;
+  remaining: number | null;
+  pace: number | null;
+  plannedLaps: number | null;
+  flag: string;
+  contacts: { right: number; ahead: number; angle: number; class: string }[];
+  entries: Entry[];
+}
+
 export interface Tyre {
   tempsC: number[];
   pressureKpa: number | null;

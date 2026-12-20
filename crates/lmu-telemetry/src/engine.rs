@@ -27,7 +27,9 @@ pub struct Engine {
     clock: (u64, u64),
     changed_at: Instant,
     frozen: bool,
-    car_key: (String, String),
+    car_key: (String, String, i32, i32),
+    session_time: f64,
+    pub race: Option<crate::race::Race>,
     last: Message,
 }
 
@@ -46,6 +48,8 @@ impl Engine {
             changed_at: Instant::now(),
             frozen: false,
             car_key: Default::default(),
+            session_time: 0.0,
+            race: None,
             last: Message::default(),
         }
     }
@@ -62,6 +66,7 @@ impl Engine {
     }
 
     fn status(&mut self, state: State, detail: impl Into<String>) -> Message {
+        self.race = None;
         self.last = Message { state, detail: detail.into(), caps: self.probe.caps, frame: None };
         self.last.clone()
     }
@@ -88,6 +93,10 @@ impl Engine {
         }
         let Some(source) = self.source.as_mut() else { return self.last.clone() };
         if let Err(e) = source.copy_into(&mut self.buf) {
+            if self.fails >= FAILS_TO_REPORT {
+                self.source = None;
+                self.last_open = Some(now);
+            }
             return self.fail(e);
         }
         let snap = match decode::snapshot(&self.buf) {
@@ -121,17 +130,20 @@ impl Engine {
         self.fails = 0;
         let Some(player) = snap.player else {
             self.passes = 0;
+            self.fuel = FuelTracker::default();
             return self.status(State::Waiting, "Connected. Waiting for you to get in a car");
         };
 
         let track = snap.info.track_name;
         let name = player.vehicle_name;
-        let key = (text(&track), text(&name));
-        if key != self.car_key {
+        let key = (text(&track), text(&name), snap.info.session, player.id);
+        if key != self.car_key || et + 0.5 < self.session_time {
             self.car_key = key;
+            self.race = None;
             self.probe = Probe::default();
             self.fuel = FuelTracker::default();
         }
+        self.session_time = et;
         self.passes = self.passes.saturating_add(1);
         if self.passes < PASSES_TO_GO_LIVE {
             return self.status(State::Verifying, "Checking the memory layout");
@@ -166,6 +178,9 @@ impl Engine {
             id == pid
         });
         let wheels = p.wheels;
+        if self.race.as_ref().is_none_or(|race| race.elapsed != s.info.current_et) {
+            self.race = me.map(|driver| crate::race::read_race(s, driver));
+        }
         let tyres = wheels
             .iter()
             .map(|w| {
@@ -259,7 +274,7 @@ pub fn relative(s: &Snapshot, me: &LMUVehicleScoring) -> Vec<Rival> {
             if !gap.is_finite() || gap.signum() != ahead_m.signum() {
                 gap = ahead_m / len * lap_time;
             }
-            let progress = f64::from(laps - my_laps) + (dist - my_dist) / len;
+            let progress = f64::from(laps) - f64::from(my_laps) + (dist - my_dist) / len;
             let driver = c.driver_name;
             let class = c.vehicle_class;
             Some(Rival {
@@ -297,7 +312,8 @@ impl FuelTracker {
             }
             Some(prev) => {
                 let used = (self.start.0 - fuel, self.start.1 - energy);
-                if lap == prev + 1 && !self.dirty && used.0 > 0.01 {
+                if lap < prev { self.used.clear(); }
+                if prev.checked_add(1) == Some(lap) && !self.dirty && !dirty && used.0 > 0.01 {
                     self.used.push_back(used);
                     if self.used.len() > 5 {
                         self.used.pop_front();

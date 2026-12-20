@@ -7,6 +7,7 @@ pub mod frame;
 #[rustfmt::skip]
 pub mod layout;
 pub mod mock;
+pub mod race;
 pub mod source;
 pub mod verify;
 

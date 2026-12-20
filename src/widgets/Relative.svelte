@@ -9,7 +9,7 @@
   <tr class:pit={r.inPits}>
     <td class="dim">{r.place}</td>
     <td class="name" class:up={r.lapDelta > 0} class:down={r.lapDelta < 0}>{r.name}</td>
-    <td class="dim">{r.inPits ? "PIT" : r.class.slice(0, 5)}</td>
+    <td class="dim">{r.inPits ? "PIT" : r.class.slice(0, 5)}{#if r.lapDelta} {r.lapDelta > 0 ? "+" : ""}{r.lapDelta}L{/if}</td>
     <td class="gap">{r.gapS >= 0 ? "+" : "−"}{Math.abs(r.gapS).toFixed(1)}</td>
   </tr>
 {/snippet}

@@ -64,7 +64,10 @@ pub fn render(buf: &mut [u8], t: f64) {
     info.current_et = 100.0 + t;
     info.lap_dist = TRACK_M;
     info.num_vehicles = CARS as i32;
-    info.game_phase = 5;
+    info.game_phase = if t % 180.0 >= 175.0 { 6 } else { 5 };
+    info.session = 10;
+    info.end_et = 1900.0;
+    info.session_time_remaining = (1800.0 - t).max(0.0) as f32;
     put(buf, SCORING_INFO, info);
 
     let my_laps = t / LAP_S;
@@ -82,6 +85,18 @@ pub fn render(buf: &mut [u8], t: f64) {
         car.time_into_lap = into;
         car.estimated_lap_time = LAP_S;
         car.best_lap_time = LAP_S;
+        car.last_lap_time = LAP_S + i as f64 * 0.12;
+        car.pos.x = if i == 1 { 3.0 } else { -3.0 };
+        car.pos.z = if i == 1 { 14.0 * (t / 4.0).sin() } else { offset_s * 100.0 };
+        if i == 0 {
+            car.pos.x = 0.0;
+            car.ori = [
+                LMUVect3 { x:1.0,y:0.0,z:0.0 },
+                LMUVect3 { x:0.0,y:1.0,z:0.0 },
+                LMUVect3 { x:0.0,y:0.0,z:1.0 },
+            ];
+            car.flag = if t % 30.0 > 25.0 { 6 } else { 0 };
+        }
         car.is_player = u8::from(i == 0);
         put(buf, scoring_offset(i), car);
     }
@@ -136,6 +151,51 @@ mod tests {
         let mut buf = vec![0; OBJECT_SIZE];
         render(&mut buf, 12.0);
         buf
+    }
+
+    #[test]
+    fn radar_projects_world_axes_and_excludes_pits() {
+        let mut s = snapshot(&image()).unwrap();
+        let me = s.cars[0];
+        s.cars[1].pos = LMUVect3 {x:3.0,y:0.0,z:-4.0};
+        let race = crate::race::read_race(&s,&me);
+        assert_eq!(race.contacts.len(),1);
+        assert_eq!((race.contacts[0].right,race.contacts[0].ahead),(3.0,4.0));
+        let mut turned = me;
+        turned.ori = [
+            LMUVect3{x:0.0,y:0.0,z:-1.0},
+            LMUVect3{x:0.0,y:1.0,z:0.0},
+            LMUVect3{x:1.0,y:0.0,z:0.0}
+        ];
+        let race = crate::race::read_race(&s,&turned);
+        assert_eq!((race.contacts[0].right,race.contacts[0].ahead),(-4.0,3.0));
+        s.cars[1].in_pits = 1;
+        assert!(crate::race::read_race(&s,&me).contacts.is_empty());
+    }
+
+    #[test]
+    fn flags_and_strategy_obey_session_limits() {
+        let mut s = snapshot(&image()).unwrap();
+        let mut me = s.cars[0];
+        me.flag = 6;
+        s.info.max_laps = 5;
+        let race = crate::race::read_race(&s,&me);
+        assert_eq!(race.flag,"BLUE");
+        assert_eq!(race.planned_laps,Some(4.7));
+        assert_eq!(race.entries.len(),12);
+        s.info.max_laps = i32::MAX;
+        s.info.session_time_remaining = 75.0;
+        assert_eq!(crate::race::read_race(&s,&me).planned_laps,Some(2.7));
+        s.info.game_phase = 6;
+        let yellow = crate::race::read_race(&s,&me);
+        assert_eq!(yellow.flag,"FULL YELLOW");
+        assert_eq!(yellow.planned_laps,None);
+        s.info.game_phase = 5;
+        s.info.session = 1;
+        s.info.sector_flag = [255,1,0];
+        let practice = crate::race::read_race(&s,&me);
+        assert_eq!(practice.flag,"LOCAL YELLOW");
+        assert_eq!(practice.planned_laps,None);
     }
 
     #[test]

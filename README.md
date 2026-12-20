@@ -40,7 +40,7 @@ not that every field is right.
 | Tray icon | Edit mode, demo data, reset layout, quit |
 
 Demo data: tray > **Demo data on/off**. Fuel per lap appears after one full
-demo lap (about 40 s), and in the game after your first full clean lap.
+clean demo lap following the initial partial lap. In game this also requires a complete clean lap.
 
 Without the game, you can also test the real shared-memory path:
 `cargo run -p lmu-telemetry --example fake_lmu` (close LMU first).
@@ -116,6 +116,23 @@ Log file: `%LOCALAPPDATA%\app.teremety.overlay\logs\teremety.log`
 - **Hotkey ignored:** another program owns it, or LMU runs as administrator. Use the tray.
 - **"Not found":** Enable Plugins is off, or the game was not restarted.
 
-## Not in this MVP
+## 0.2.0 driving test
 
-Lap recording, graphs, corner analysis, pit strategy, standings, flags and radar.
+Open edit mode with Ctrl+Shift+E. Select Race for standings, flags, radar
+and strategy, or Endurance to also show the linear lap position strip.
+Use Move menu to reach covered widgets. Default keeps the old layout.
+Auto profile selects Practice, Qualifying or Race from the live session.
+Scale, opacity, range, class filter and fuel reserve are shared settings.
+
+Radar uses scoring positions and hides when clear. The optional Thai
+spotter needs a Thai speech voice in WebView2. Check left and right with
+a second car in practice. Verify flag timing and class positions in game.
+The strategy estimate uses your pace, the session limits and a reserve.
+Fuel stops assume full tanks. Cautions, race leader pace and mandatory
+stops can change the finish estimate. Stint range uses the lower of
+available fuel and virtual energy ranges.
+
+Export CSV saves the latest 18,000 scoring samples to Documents/Teremety.
+The memory buffer resets on track, player, session, demo mode or clock
+reset and closes with the app. Export before switching. The demo uses
+40-second laps. Allow 80 seconds for one complete measured lap.
