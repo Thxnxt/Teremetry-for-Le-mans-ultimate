@@ -116,7 +116,18 @@ Log file: `%LOCALAPPDATA%\app.teremety.overlay\logs\teremety.log`
 - **Hotkey ignored:** another program owns it, or LMU runs as administrator. Use the tray.
 - **"Not found":** Enable Plugins is off, or the game was not restarted.
 
-## 0.2.0 driving test
+## 0.3.0 driving test
+
+Race and Endurance enable Track map. The route builds from observed X/Z
+positions as cars drive. Unobserved sections stay open. White marks your
+car, blue marks your class and amber marks other classes.
+
+Use Compare laps in edit mode to freeze a snapshot, then select two laps.
+Move the distance slider to compare speed, throttle and brake at the same
+track position. Brake markers show the first sample at 20% after release
+below 5%. Partial traces can be compared but only continuous full laps
+with reported times show a time difference. Refresh takes another snapshot.
+For a quick test use Demo data for just over two minutes.
 
 Open edit mode with Ctrl+Shift+E. Select Race for standings, flags, radar
 and strategy, or Endurance to also show the linear lap position strip.

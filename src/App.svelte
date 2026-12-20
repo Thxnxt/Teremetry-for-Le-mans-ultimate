@@ -10,6 +10,8 @@
   import { overlap, time } from "./lib/race";
   import { History } from "./lib/history";
   import RacePanels from "./widgets/RacePanels.svelte";
+  import Compare from "./widgets/Compare.svelte";
+  let comparing = $state(false);
   import Delta from "./widgets/Delta.svelte";
   import Fuel from "./widgets/Fuel.svelte";
   import GearRpm from "./widgets/GearRpm.svelte";
@@ -127,7 +129,10 @@
         if (!msg.frame) onRace(null);
       }),
       listen<Race | null>("race", (e) => onRace(e.payload)),
-      listen<UiState>("ui-state", (e) => (ui = e.payload)),
+      listen<UiState>("ui-state", (e) => {
+        ui = e.payload;
+        if (!ui.edit) comparing = false;
+      }),
       listen("reset-layout", reset),
     ];
     invoke<UiState>("get_ui_state").then(async (s) => {
@@ -153,9 +158,12 @@
     <Widget {id} edit={ui.edit}><Panel f={msg.frame} /></Widget>
   {/if}
 {/each}
-<RacePanels {race} f={msg.frame} edit={ui.edit} />
+<RacePanels {race} f={msg.frame} edit={ui.edit} demo={msg.state === "mock"} />
 
 {#if ui.edit}
+  {#if comparing}
+    <Compare {history} close={() => comparing = false}/>
+  {:else}
   <div class="toolbar" class:docked>
     <b>Teremety {appVersion} · Edit mode</b>
     <button onclick={() => docked = !docked}>Move menu</button>
@@ -182,6 +190,7 @@
     <button class:on={ui.mock} onclick={() => invoke("set_mock", { mock: !ui.mock })}>Demo data</button>
     <button onclick={reset}>Reset</button>
     <button disabled={!samples || exporting} onclick={exportCsv}>Export CSV ({samples})</button>
+    <button disabled={!samples} onclick={() => comparing = true}>Compare laps</button>
     <button onclick={() => invoke("set_edit_mode", { edit: false })}>Done</button>
     <div class="status dim">{msg.state}: {msg.detail}</div>
     {#if laps.length}
@@ -201,6 +210,7 @@
       </div>
     {/if}
   </div>
+  {/if}
 {:else if msg.state !== "live"}
   <div class="pill" class:bad={msg.state === "mismatch"}>
     {#if msg.state === "mock"}DEMO DATA

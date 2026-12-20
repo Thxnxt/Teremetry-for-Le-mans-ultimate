@@ -86,10 +86,17 @@ pub fn render(buf: &mut [u8], t: f64) {
         car.estimated_lap_time = LAP_S;
         car.best_lap_time = LAP_S;
         car.last_lap_time = LAP_S + i as f64 * 0.12;
-        car.pos.x = if i == 1 { 3.0 } else { -3.0 };
-        car.pos.z = if i == 1 { 14.0 * (t / 4.0).sin() } else { offset_s * 100.0 };
+        let angle = std::f64::consts::TAU * into / LAP_S;
+        car.pos.x = 750.0 * angle.cos();
+        car.pos.z = -430.0 * angle.sin() + 85.0 * (3.0 * angle).sin();
+        if i == 1 {
+            let player_angle = std::f64::consts::TAU * my_laps;
+            car.pos.x = 750.0 * player_angle.cos() + 3.0;
+            car.pos.z = -430.0 * player_angle.sin() + 85.0 * (3.0 * player_angle).sin()
+                + 14.0 * (t / 4.0).sin();
+            car.lap_dist = (t / LAP_S * TRACK_M - 14.0 * (t / 4.0).sin()).rem_euclid(TRACK_M);
+        }
         if i == 0 {
-            car.pos.x = 0.0;
             car.ori = [
                 LMUVect3 { x:1.0,y:0.0,z:0.0 },
                 LMUVect3 { x:0.0,y:1.0,z:0.0 },
@@ -156,6 +163,7 @@ mod tests {
     #[test]
     fn radar_projects_world_axes_and_excludes_pits() {
         let mut s = snapshot(&image()).unwrap();
+        s.cars[0].pos = LMUVect3 {x:0.0,y:0.0,z:0.0};
         let me = s.cars[0];
         s.cars[1].pos = LMUVect3 {x:3.0,y:0.0,z:-4.0};
         let race = crate::race::read_race(&s,&me);

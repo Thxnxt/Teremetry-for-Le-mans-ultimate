@@ -10,6 +10,7 @@ export const WIDGETS = [
   { id: "standings", name: "Standings" },
   { id: "strategy", name: "Strategy" },
   { id: "track", name: "Track position" },
+  { id: "map", name: "Track map" },
 ] as const;
 
 export type WidgetId = (typeof WIDGETS)[number]["id"];
@@ -69,10 +70,12 @@ function defaults(): Layout {
     standings: at(24, 300),
     strategy: at(w - 244, 236),
     track: at(w / 2 - 154, 170),
+    map: at(w - 540, 60),
   };
   result.standings.visible = racing;
   result.strategy.visible = racing;
   result.track.visible = settings.profile === "Endurance";
+  result.map.visible = racing;
   result.radar.visible = settings.profile !== "Qualifying";
   if (settings.profile === "Qualifying") result.relative.visible = false;
   return result;

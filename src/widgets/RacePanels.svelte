@@ -4,7 +4,11 @@
   import { overlap, strategy, time } from "../lib/race";
   import type { Frame, Race } from "../lib/types";
 
-  let {race, f, edit}: {race: Race | null; f: Frame | null; edit: boolean} = $props();
+  import { Circuit } from "../lib/circuit";
+  let {race, f, edit, demo}: {race: Race | null; f: Frame | null; edit: boolean; demo: boolean} = $props();
+  const circuit = new Circuit();
+  let map = $state.raw<ReturnType<Circuit["update"]>>(null);
+  $effect(() => { map = race ? circuit.update(race, demo) : null; });
   const me = $derived(race?.entries.find(e => e.id === race?.driverId));
   const grid = $derived(race?.entries.filter(e => !settings.classOnly || e.class === me?.class) ?? []);
   const start = $derived(Math.max(0, Math.min(grid.findIndex(row => row === me) - 3, grid.length - 7)));
@@ -50,6 +54,19 @@
       <div>Fuel stops (min) <span>{plan?.stops ?? "—"}</span></div>
       <div>Save to skip fuel <span>{number(plan?.save)} L/lap</span></div>
     </div>
+  </Widget>
+  <Widget id="map" {edit}>
+    <b>{race?.track ?? "Track map"}</b>
+    {#if map && map.coverage < 100}<small> · Mapping {map.coverage}%</small>{/if}
+    <svg width="250" height="160" style="display:block" aria-label="Live track map">
+      {#if map}
+        <path d={map.path} stroke="#8291a2" stroke-width="4" stroke-linecap="round" fill="none"/>
+        {#each map.markers as car}
+          <circle cx={car.x} cy={car.y} r={car.id === race?.driverId ? 5 : 3.5}
+            stroke="#121822" fill={car.id === race?.driverId ? "white" : car.carClass === me?.class ? "var(--accent)" : "var(--warn)"}/>
+        {/each}
+      {/if}
+    </svg>
   </Widget>
   <Widget id="track" {edit}>
     <b>{race?.track ?? "Track position"}</b>

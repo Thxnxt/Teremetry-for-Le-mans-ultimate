@@ -15,6 +15,7 @@ pub struct Entry {
     last: Option<f64>,
     best: Option<f64>,
     progress: f64,
+    position: Option<[f64; 2]>,
     status: i8,
 }
 
@@ -159,6 +160,9 @@ pub fn read_race(s: &Snapshot, me: &LMUVehicleScoring) -> Race {
             last: self::pace(c.last_lap_time),
             best: self::pace(c.best_lap_time),
             progress: (c.lap_dist / length).rem_euclid(1.0),
+            position: (c.in_garage_stall == 0 && c.pos.x.is_finite() && c.pos.z.is_finite()
+                && c.pos.x.abs() < 1e6 && c.pos.z.abs() < 1e6)
+                .then_some([c.pos.x, c.pos.z]),
             status: c.finish_status,
         });
     }

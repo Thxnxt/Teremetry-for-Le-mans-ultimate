@@ -12,6 +12,7 @@ export interface Entry {
   last: number | null;
   best: number | null;
   progress: number | null;
+  position: [number, number] | null;
   status: number;
 }
 
