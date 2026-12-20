@@ -4,6 +4,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import Launcher from "./Launcher.svelte";
   import {demo} from "./lib/demo";
+  import {recordInputs} from "./lib/inputs.svelte";
   import {catalog} from "./lib/catalog";
   import Panel from "./widgets/Panel.svelte";
 
@@ -165,6 +166,7 @@
     const timer = setInterval(()=>{
       if (!ui.mock) return;
       const data=demo((Date.now()-demoStart)/1000);
+      recordInputs(data.frame,true);
       msg={state:"mock",detail:"Monza demo",frame:data.frame};
       if (Date.now()-lastSample>=96) {
         lastSample=Date.now();
@@ -177,6 +179,7 @@
       listen<Message>("telemetry", (e) => {
         if(ui.mock || e.payload.state==="mock") return;
         msg = e.payload;
+        recordInputs(msg.frame,false);
         if (!msg.frame) onRace(null);
       }),
       listen<Race | null>("race", (e) => {if(!ui.mock) onRace(e.payload)}),

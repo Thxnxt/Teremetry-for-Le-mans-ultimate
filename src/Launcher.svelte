@@ -60,7 +60,7 @@
                 <button role="switch" aria-label={title} aria-checked={cfg.visible} onclick={()=>flip(id)}></button>
               </div>
               <div class="sample" class:disabled={!cfg.visible}>
-                <div class="tile" data-theme={cfg.theme} style:zoom={(id==="standings" ? .61 : id==="tyres"||id==="relative" ? .79:.87)*(cfg.scale??settings.scale)}
+                <div class="tile" data-theme={cfg.theme} style:zoom={(id==="inputs" ? .50 : id==="standings" ? .61 : id==="tyres"||id==="relative" ? .79:.87)*(cfg.scale??settings.scale)}
                   style:background={'rgba(var(--surface,11,14,20),'+(cfg.opacity??settings.opacity)/100+')'}>
                   <Panel {id} {f} race={grid} sample={msg.state!=="live"}/>
                 </div>

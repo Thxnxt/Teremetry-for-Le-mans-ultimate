@@ -235,6 +235,10 @@ impl Engine {
             max_rpm: p.engine_max_rpm,
             throttle: p.unfiltered_throttle,
             brake: p.unfiltered_brake,
+            clutch: {
+                let clutch = p.unfiltered_clutch;
+                (0.0..=1.0).contains(&clutch).then_some(clutch)
+            },
             steering,
             steering_deg: steering * range / 2.0,
             abs_active: caps.driver_aids && p.abs_active != 0,

@@ -79,6 +79,7 @@ pub struct Frame {
     pub max_rpm: f64,
     pub throttle: f64,
     pub brake: f64,
+    pub clutch: Option<f64>,
     /// -1 (full left) to 1 (full right).
     pub steering: f64,
     pub steering_deg: f64,

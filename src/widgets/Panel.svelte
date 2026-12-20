@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Inputs from "./Inputs.svelte";
   import type {PanelId} from "../lib/catalog";
   import type {Frame,Race} from "../lib/types";
   import {settings} from "../lib/layout.svelte";
@@ -26,16 +27,9 @@
     </tr>
   {/each}
 {/snippet}
-<div class="panel" class:wide={id==="standings"}>
+<div class="panel" class:horizontal={id==="inputs"} class:wide={id==="standings"}>
 {#if id==="inputs"}
-  <div class="row"><strong>{f.gear===-1?"R":f.gear||"N"}</strong>
-    <b>{num(f.speedKmh,0)} <small>km/h</small></b>
-    <em class:active={f.absActive}>ABS</em><em class:active={f.tcActive}>TC</em>
-  </div>
-  {#each [["Throttle",f.throttle,"#30df93"],["Brake",f.brake,"#ff485c"]] as bar}
-    <div class="pedal">{bar[0]}<div class="rail"><div style:width={Number(bar[1])*100+"%"} style:background={String(bar[2])}></div></div>{num(Number(bar[1])*100,0)}%</div>
-  {/each}
-  <div class="pedal">Steering<div class="rail steer"><i style:left={50+f.steering*49+"%"}></i></div>{num(f.steeringDeg,0)}°</div>
+  <Inputs {f} {sample}/>
 {:else if id==="fuel"}
   <div class="row"><b>{num(f.fuel.litres)} <small>L</small></b><span>{num(f.fuel.lapsLeft)} laps left</span></div>
   <div class="rail"><div style:width={Math.min(100,100*f.fuel.litres/f.fuel.capacity)+"%"}></div></div>
@@ -81,18 +75,14 @@
 <style>
   .panel {width:296px;font:600 14px/1.3 Consolas,monospace;color:#f1f6ff}
   .wide {width:456px}
-  .row,.pedal {display:flex;align-items:center;justify-content:space-between;gap:9px;margin:7px 0}
-  .row span,strong {color:var(--tone,#49dcff)}
-  .gold,.gold span,.active {color:#ffbd56}
-  b,strong {font-size:27px;line-height:1.2}
-  strong {padding:2px 12px;border:1px solid;border-radius:5px}
+  .horizontal {width:570px}
+  .row {display:flex;align-items:center;justify-content:space-between;gap:9px;margin:7px 0}
+  .row span {color:var(--tone,#49dcff)}
+  .gold,.gold span {color:#ffbd56}
+  b {font-size:27px;line-height:1.2}
   small,th {font-size:12px;color:#afbed1}
-  em {font:inherit;font-size:12px;background:#303946;padding:4px;color:#9eabba;border-radius:4px}
-  .pedal {display:grid;grid-template-columns:68px 1fr 48px;text-align:right}
   .rail {height:8px;position:relative;background:#344050;border-radius:3px}
   .rail div {height:100%;background:var(--tone,#49dcff);border-radius:inherit}
-  .steer {background:linear-gradient(90deg,#344050 49%,#eee 49% 51%,#344050 51%)}
-  i {position:absolute;top:-2px;height:12px;width:4px;background:var(--tone,#49dcff)}
   table {width:100%;border-collapse:collapse;text-align:left}
   td,th {padding:3px 4px;max-width:105px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   td:last-child {text-align:right}

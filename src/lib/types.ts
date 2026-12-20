@@ -70,6 +70,7 @@ export interface Frame {
   maxRpm: number;
   throttle: number;
   brake: number;
+  clutch: number | null;
   steering: number;
   steeringDeg: number;
   absActive: boolean;

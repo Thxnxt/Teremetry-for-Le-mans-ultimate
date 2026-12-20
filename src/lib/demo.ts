@@ -26,6 +26,7 @@ export function demo(t: number) {
   const frame: Frame = {
     speedKmh:187+77*wave,gear:Math.round(4+2*wave),rpm:6200+1100*wave,maxRpm:8200,
     throttle:Math.max(0,Math.cos(t*.85)*.68+.32),brake:Math.max(0,-Math.cos(t*.85)*.87-.16),
+    clutch: Math.max(0,1-12*Math.abs(Math.sin(t*.59))),
     steering:wave*.22,steeringDeg:wave*42,absActive:Math.cos(t*.85)<-.88,tcActive:wave>.68,limiter:false,delta:-.24,
     tyres:[0,1,2,3].map(i=>({
       tempsC:[85+i,91+i,88+i].map(n=>n+wave*2),pressureKpa:179+i,lifePct:91-i,

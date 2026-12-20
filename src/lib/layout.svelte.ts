@@ -59,7 +59,7 @@ function defaults(): Layout {
   const desktop = "__TAURI_INTERNALS__" in window;
   const w = desktop ? screen.width : window.innerWidth;
   const h = desktop ? screen.height : window.innerHeight;
-  const fit = Math.min(1, Math.max(.5,(w-56)/1124));
+  const fit = Math.min(1, Math.max(.5,(w-64)/1250));
   const at = (x: number, y: number) => ({
     x: Math.round(x), y: Math.round(y), visible: true,
     scale: fit < 1 ? fit : undefined
@@ -72,7 +72,7 @@ function defaults(): Layout {
     fuel: at(w - 322*fit - 16, 40),
     tyres: at(w - 322*fit - 16, h - 208*fit - 60),
     gear: at(w / 2 - 140, h - 170),
-    inputs: at(w/2 - 161*fit, h - 153*fit - 60),
+    inputs: at(w/2 - 300*fit, h - 112*fit - 60),
     session: at(w / 2 - 132, 102),
     radar: at(w / 2 - 90, h - 380),
     standings: at(16, 40),

@@ -1,5 +1,9 @@
 # Teremety
 
+## 0.4.1
+
+- Added a horizontal inputs panel with a rotating steering wheel, live pedal traces, ABS and TC indicators, clutch, brake and throttle percentages, gear and speed.
+
 ## 0.4.0
 
 - Added a desktop launcher with overlay previews, layout profiles, settings, LMU_Data diagnostics and a signed update prompt.
