@@ -66,6 +66,9 @@ draft GitHub Release. Publish the draft after testing the installer.
    launched. Open **App updates** from the tray (or enter edit mode) and select
    **Install update & restart** when an update is available. The app verifies
    the installer signature before starting the upgrade.
+   Enable **Auto-install at startup** to install and restart automatically.
+   Teremety checks for the LMU shared memory mapping before download and
+   again before the automatic restart. Manual installation remains available.
 
 Test two consecutive releases on Windows before distribution. Install the
 older build, move a widget, publish the newer build, then verify the version

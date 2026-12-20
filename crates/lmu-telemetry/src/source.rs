@@ -21,7 +21,7 @@ impl Source for FileSource {
 }
 
 #[cfg(windows)]
-pub use win::LiveSource;
+pub use win::{mapping_absent, LiveSource};
 
 #[cfg(windows)]
 mod win {
@@ -31,6 +31,20 @@ mod win {
     use std::mem::size_of;
     use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE};
     use windows_sys::Win32::System::Memory::*;
+
+    /// Only a missing mapping permits an unattended restart. Access errors defer it.
+    pub fn mapping_absent() -> bool {
+        let name: Vec<u16> = MAPPING_NAME.encode_utf16().chain([0]).collect();
+        // SAFETY: name is terminated and a successful open owns exactly one handle.
+        unsafe {
+            let handle = OpenFileMappingW(FILE_MAP_READ, 0, name.as_ptr());
+            if handle.is_null() {
+                return GetLastError() == windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+            }
+            CloseHandle(handle);
+            false
+        }
+    }
 
     /// Read-only view of `LMU_Data`. Never creates the mapping.
     pub struct LiveSource {

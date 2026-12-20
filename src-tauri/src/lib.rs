@@ -53,6 +53,14 @@ fn apply_mock(app: &AppHandle, mock: bool) -> tauri::Result<()> {
 }
 
 #[tauri::command]
+fn can_auto_update() -> bool {
+    #[cfg(windows)]
+    { lmu_telemetry::source::mapping_absent() }
+    #[cfg(not(windows))]
+    { false }
+}
+
+#[tauri::command]
 fn get_ui_state(app: AppHandle) -> UiState {
     ui_state(&app)
 }
@@ -124,7 +132,7 @@ pub fn run() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![get_ui_state, set_edit_mode, set_mock])
+        .invoke_handler(tauri::generate_handler![get_ui_state, set_edit_mode, set_mock, can_auto_update])
         .setup(move |app| {
             let window = app.get_webview_window(WINDOW).ok_or("overlay window missing")?;
             if let Some(monitor) = window.primary_monitor()? {

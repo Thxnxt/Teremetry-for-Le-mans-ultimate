@@ -22,6 +22,18 @@
   let updateBusy = $state(false);
   let updateStatus = $state("");
   let appVersion = $state("");
+  const autoKey = "teremety.autoUpdate";
+  let automatic = $state(false);
+  let downloaded = false;
+
+  function toggleAutomatic() {
+    try {
+      localStorage.setItem(autoKey, String(!automatic));
+      automatic = !automatic;
+    } catch {
+      updateStatus = "Couldn't save update settings.";
+    }
+  }
 
   async function checkForUpdates() {
     if (updateBusy) return;
@@ -30,6 +42,7 @@
     try {
       const previous = update;
       update = null;
+      downloaded = false;
       await previous?.close();
       update = await check({ timeout: 15_000 });
       updateStatus = update ? `Version ${update.version} is available.` : "Teremety is up to date.";
@@ -41,14 +54,22 @@
     }
   }
 
-  async function installUpdate() {
+  async function installUpdate(unattended = false) {
     if (!update || updateBusy) return;
     updateBusy = true;
     updateStatus = `Downloading version ${update.version}…`;
     try {
-      await update.downloadAndInstall((event) => {
-        if (event.event === "Finished") updateStatus = "Verifying and installing update…";
-      }, { timeout: 300_000 });
+      if (!downloaded) {
+        await update.download(undefined, { timeout: 300_000 });
+        downloaded = true;
+      }
+      if (unattended && (!automatic || ui.edit || !(await invoke<boolean>("can_auto_update")))) {
+        updateStatus = "Update ready. Install when you're finished driving.";
+        return;
+      }
+      updateStatus = "Installing update…";
+      downloaded = false;
+      await update.install();
     } catch (error) {
       console.error("Update installation failed", error);
       updateStatus = "Couldn't install the update. Try again later.";
@@ -64,9 +85,18 @@
       listen<UiState>("ui-state", (e) => (ui = e.payload)),
       listen("reset-layout", reset),
     ];
-    invoke<UiState>("get_ui_state").then((s) => {
+    invoke<UiState>("get_ui_state").then(async (s) => {
       ui = s;
-      if (s.updates_enabled) void checkForUpdates();
+      if (!s.updates_enabled) return;
+      try {
+        automatic = localStorage.getItem(autoKey) === "true";
+      } catch {
+        automatic = false;
+      }
+      await checkForUpdates();
+      if (update && automatic && !ui.edit && await invoke<boolean>("can_auto_update")) {
+        await installUpdate(true);
+      }
     });
     return () => unlisten.forEach((p) => p.then((off) => off()));
   });
@@ -92,8 +122,11 @@
         <span role="status">{updateStatus}</span>
         <button disabled={updateBusy} onclick={checkForUpdates}>Check for updates</button>
         {#if update}
-          <button disabled={updateBusy} onclick={installUpdate}>Install update &amp; restart</button>
+          <button disabled={updateBusy} onclick={() => installUpdate()}>Install update &amp; restart</button>
         {/if}
+        <button aria-pressed={automatic} class:on={automatic} onclick={toggleAutomatic}>
+          Auto-install at startup when LMU telemetry is off · {automatic ? "On" : "Off"}
+        </button>
       </div>
     {/if}
   </div>
