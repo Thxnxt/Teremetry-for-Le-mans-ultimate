@@ -11,6 +11,7 @@ lmu-telemetry = { path = "../crates/lmu-telemetry" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-updater = "2"
+serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 
 [lib]
