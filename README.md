@@ -1,6 +1,21 @@
-# Teremety (MVP)
+# Teremety
 
 Live HUD overlay for Le Mans Ultimate: Tauri 2 + Rust + Svelte.
+
+## 0.4.0 launcher
+
+Open **Overlays** to configure the six main panels. **Show HUD** or closing
+the launcher sends it to the tray. Use **Open Teremety** there to return.
+**Layouts** also controls the map, radar and other optional widgets.
+Use **Settings** for lap comparisons, CSV, Thai spotter, automatic updates,
+fuel reserve and service estimates. **Diagnostics** reports the live link.
+
+Set the pit marker in metres from the start of a lap while connected.
+The countdown targets this user-defined marker. Set planned litres, L/s
+and tyre duration for the sequential service estimate. The demo marker is
+illustrative. Wear assumes the reported fraction is remaining tyre life.
+Test the web preview with `npm run dev` and the Windows app with
+`npm run tauri dev`. The signed GitHub build enables update installation.
 
 ## Set up (Windows 10/11, once)
 
@@ -39,8 +54,8 @@ not that every field is right.
 | Ctrl+Shift+H | Hide or show the overlay |
 | Tray icon | Edit mode, demo data, reset layout, quit |
 
-Demo data: tray > **Demo data on/off**. Fuel per lap appears after one full
-clean demo lap following the initial partial lap. In game this also requires a complete clean lap.
+Demo Mode uses synthetic Monza data with a known consumption rate.
+Live estimates require a complete clean lap after the initial partial lap.
 
 Without the game, you can also test the real shared-memory path:
 `cargo run -p lmu-telemetry --example fake_lmu` (close LMU first).

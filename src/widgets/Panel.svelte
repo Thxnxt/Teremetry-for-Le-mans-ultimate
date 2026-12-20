@@ -46,7 +46,7 @@
   <table><thead><tr><th>P</th><th>Class</th><th>Driver</th><th>Car</th><th>Gap</th><th>Last</th><th>Pit</th></tr></thead>
   <tbody>{#each rows.slice(start,start+7) as car,i}
     <tr class:you={car===me}><td>{settings.classOnly?start+i+1:car.place}</td><td>{@render badge(car.class)}</td>
-      <td>{car.name}</td><td title={car.car}>{car.car}</td>
+      <td title={car.name}>{car.name}</td><td title={car.car}>{car.car}</td>
       <td>{car.place===1?"—":car.lapsDown>0?"+"+car.lapsDown+"L":car.gap==null?"—":"+"+num(car.gap)}</td>
       <td>{time(car.last,true)}</td><td>{car.status===2?"DNF":car.status===3?"DQ":car.inPits?"PIT":car.pits}{car.penalties>0?"!":""}</td></tr>
   {:else}<tr><td colspan="7">Waiting for scoring</td></tr>{/each}</tbody></table>

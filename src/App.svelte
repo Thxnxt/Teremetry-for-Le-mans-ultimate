@@ -161,11 +161,15 @@
   onMount(() => {
     if(web) ui.mock = true;
     const demoStart = Date.now();
+    let lastSample = 0;
     const timer = setInterval(()=>{
       if (!ui.mock) return;
       const data=demo((Date.now()-demoStart)/1000);
       msg={state:"mock",detail:"Monza demo",frame:data.frame};
-      onRace(data.race);
+      if (Date.now()-lastSample>=96) {
+        lastSample=Date.now();
+        onRace(data.race);
+      }
     },33);
     if(web) return ()=>clearInterval(timer);
     getVersion().then((version) => (appVersion = version));
@@ -178,6 +182,10 @@
       listen<Race | null>("race", (e) => {if(!ui.mock) onRace(e.payload)}),
       listen("check-updates",()=>{if(launcher) void checkForUpdates()}),
       listen<UiState>("ui-state", (e) => {
+        if (ui.mock !== e.payload.mock) {
+          msg = {state:"waiting", detail:"Switching data source", frame:null};
+          onRace(null);
+        }
         ui = e.payload;
         if (!ui.edit) comparing = false;
       }),
