@@ -224,24 +224,36 @@ impl Engine {
         }
         let tyres = wheels
             .iter()
-            .map(|w| {
+            .enumerate()
+            .map(|(i,w)| {
                 let t = w.temperature;
+                let inner = w.tire_inner_layer_temperature;
+                let name = if i < 2 { p.front_tire_compound_name } else { p.rear_tire_compound_name };
+                let name = text(&name);
+                let axle = if i < 2 { p.front_tire_compound_index } else { p.rear_tire_compound_index };
                 let carcass = w.tire_carcass_temperature;
                 let (pressure, wear, brake) = (w.pressure, w.wear, w.brake_temp);
                 let flat = w.flat != 0;
                 Tyre {
+                    compound_name: (!name.trim().is_empty() && name.trim() != "0" &&
+                        !name.chars().any(|c| c.is_control() || c == '�')).then_some(name),
+                    compound_index: code(w.compound_index).or_else(|| code(axle)),
+                    compound_type: code(w.compound_type),
+                    optimal_c: target_c(w.optimal_temp.into()),
+                    inner_c: zones_c(inner),
+                    carcass_c: kelvin_c(carcass),
                     temps_c: match caps.tyre_zones {
-                        TyreZones::Three => t.iter().map(|k| k - 273.15).collect(),
+                        TyreZones::Three => zones_c(t).map(Vec::from).unwrap_or_default(),
                         TyreZones::One => {
                             let k = if (200.0..600.0).contains(&carcass) { carcass } else { t[1] };
-                            vec![k - 273.15]
+                            kelvin_c(k).into_iter().collect()
                         }
                         TyreZones::None => vec![],
                     },
-                    pressure_kpa: caps.pressure.then_some(pressure),
+                    pressure_kpa: (caps.pressure && (50.0..=400.0).contains(&pressure)).then_some(pressure),
                     // Direction of `wear` is unconfirmed; assumes 1.0 = new.
-                    life_pct: caps.wear.then_some(wear * 100.0),
-                    brake_c: caps.brake_temp.then_some(brake),
+                    life_pct: (caps.wear && wear > 0.0 && wear <= 1.0).then_some(wear * 100.0),
+                    brake_c: (caps.brake_temp && (1.0..=1600.0).contains(&brake)).then_some(brake),
                     flat,
                 }
             })
@@ -448,4 +460,25 @@ fn dirty_scoring_samples_block_fuel_burn_at_the_line() {
         }
         assert_eq!(engine.fuel.count, u32::from(reason == "clean"), "{reason}");
     }
+}
+
+fn code(v:u8)->Option<u8>{(v>0 && v<255).then_some(v)}
+fn kelvin_c(k:f64)->Option<f64>{(200.0..600.0).contains(&k).then_some(k-273.15)}
+fn zones_c(v:[f64;3])->Option<[f64;3]>{Some([kelvin_c(v[0])?,kelvin_c(v[1])?,kelvin_c(v[2])?])}
+// Accept only disjoint plausible ranges for a Celsius or Kelvin target.
+fn target_c(t:f64)->Option<f64>{
+    let c=if t>200.0 {t-273.15} else {t};
+    (40.0..=160.0).contains(&c).then_some(c)
+}
+
+#[test]
+fn tyre_optional_channels(){
+    assert_eq!(code(0),None);
+    assert_eq!(code(255),None);
+    assert_eq!(target_c(0.0),None);
+    assert_eq!(target_c(f64::NAN),None);
+    assert_eq!(target_c(363.15),Some(90.0));
+    assert_eq!(target_c(90.0),Some(90.0));
+    assert_eq!(zones_c([350.0,0.0,340.0]),None);
+    assert_eq!(zones_c([353.15,363.15,373.15]),Some([80.0,90.0,100.0]));
 }

@@ -1,3 +1,6 @@
+import {History as TyreHistory} from "./tyres";
+import {measuredDeg,replaySample,setReplay} from "./tyres.svelte";
+import type {Tyre} from "./types";
 import {invoke,isTauri} from "@tauri-apps/api/core";
 import {listen} from "@tauri-apps/api/event";
 import {demo,demoPoint} from "./demo";
@@ -43,7 +46,8 @@ class Capture{
   demoTime=0;
   sample(t:number,r:Race|null,f:Frame|null,state:string,fixture=false):Row{
     const me=r?.entries.find(c=>c.id===r.driverId);
-    const o=fixture?defaults:pit;
+    const deg=fixture?null:measuredDeg(state==="Demo");
+    const o=fixture?defaults:deg==null?pit:{...pit,deg};
     const d=r&&f?compute(r,f.fuel,o,fixture?1:settings.reserve,fixture?22:laneLoss(r),this.filter):null;
     const k:Key={t,state,lap:r?.lap??0,time:r?.lapTime??0,distance:r?.distance??0,sector:r?.sector??1,
       invalid:r?.invalid??false,position:me?.place??0,fuel:f?.fuel.litres??0,pit:me?.inPits??false,
@@ -216,13 +220,24 @@ export async function open(id:string){
     const analysis=await traceLaps(data.meta,index,first=>desktop?
       cmd<number[][]>("trace",id,first):Promise.resolve(fixtureRows.slice(first,first+96).flatMap(r=>r.inputs)));
     if(!tape.active||id!==tape.id)return;
+    const tyreBook=new TyreHistory();
+    for(let first=0;first<index.length;first+=128){
+      const wheels=desktop?await cmd<(Tyre[]|null)[]>("tyres",id,first):
+        fixtureRows.slice(first,first+128).map(v=>v.frame?.tyres??null);
+      if(!tape.active||id!==tape.id)return;
+      wheels.forEach((w,i)=>{
+        const sample=replaySample(index[first+i],w,data.meta.length);
+        if(sample)tyreBook.add(sample);
+      });
+    }
+    setReplay(tyreBook);
     laps=analysis;
     await seek(index[0].t);
   }catch(e){tape.message=String(e);if(tape.active)await closeReplay()}
   finally{tape.busy=false}
 }
 export async function closeReplay(){
-  generation++;tape.playing=false;
+  generation++;setReplay();tape.playing=false;
   if(desktop)await cmd("close");
   tape.active=false;tape.loading=false;tape.id="";row=null;packet=null;index=[];cache=[];trace=[];laps=[];
 }

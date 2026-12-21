@@ -1,5 +1,13 @@
 # Teremety
 
+## 0.5.0-beta.1
+
+- Added 30/60 Hz Canvas inputs, local Inter, performance reports, Live Delta and lap comparison.
+- Added fuel and pit strategy, undercut forecasts, .trm replay, tyre wear and stint analysis.
+- Count observed tyre age including non-clean laps and follow hidden HUD pit visits through launcher scoring.
+- Show shortcut and duplicate-instance warnings, log state transitions and format integer metrics without trailing decimals.
+- [Beta installation, privacy and validation notes](RELEASE_NOTES_v0.5.0-beta.1.md)
+
 ## 0.4.1
 
 - Added a horizontal inputs panel with a rotating steering wheel, live pedal traces, ABS and TC indicators, clutch, brake and throttle percentages, gear and speed.

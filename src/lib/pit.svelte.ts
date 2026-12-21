@@ -1,3 +1,4 @@
+import {measuredDeg} from "./tyres.svelte";
 import {BattleFilter,compute,defaults} from "./strategy";
 import type {Frame,Race} from "./types";
 
@@ -55,7 +56,7 @@ export function startStrategy(read:()=>{r:Race|null,f:Frame|null,mock:boolean,ma
   function tick(){
     const {r,f,mock,margin}=read();
     if(!r||!f){battle.reset();outlook.data=null;entry=null;wasIn=undefined;return}
-    const o={...pit};
+    const o={...pit,deg:measuredDeg(mock)??pit.deg};
     for(const key of ["rate","litres","tyreSeconds","buffer","warmup","gain","deg","targetLoss"] as const)
       if(!(o[key]>=0&&Number.isFinite(o[key]))) o[key]=defaults[key];
     if(!o.rate)o.rate=defaults.rate;

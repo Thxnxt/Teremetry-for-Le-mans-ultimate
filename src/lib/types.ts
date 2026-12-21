@@ -44,6 +44,12 @@ export interface Race {
 }
 
 export interface Tyre {
+  compoundIndex?:number|null;
+  compoundType?:number|null;
+  compoundName?:string|null;
+  optimalC?:number|null;
+  innerC?:number[]|null;
+  carcassC?:number|null;
   tempsC: number[];
   pressureKpa: number | null;
   lifePct: number | null;
@@ -100,6 +106,8 @@ export interface Message {
 }
 
 export interface UiState {
+  conflicts?: number;
+  duplicate?: boolean;
   edit: boolean;
   mock: boolean;
   hud?: boolean;

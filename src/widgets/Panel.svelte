@@ -1,5 +1,7 @@
 <script lang="ts">
   import {tape,player} from "../lib/replay.svelte";
+  import {currentSummary} from "../lib/tyres.svelte";
+  import {compound} from "../lib/tyres";
   import LiveDelta from "./LiveDelta.svelte";
   import Inputs from "./Inputs.svelte";
   import type {PanelId} from "../lib/catalog";
@@ -64,7 +66,7 @@
     {#each f.tyres as tyre,i}
       {@const zones=i%2===0?[...tyre.tempsC].reverse():tyre.tempsC}
       <section>
-        <div class="row"><span>{["FL","FR","RL","RR"][i]}</span>{tyre.flat?"FLAT":num(tyre.pressureKpa==null?null:tyre.pressureKpa/6.894757)+" psi"}</div>
+        <div class="row"><span>{["FL","FR","RL","RR"][i]}</span>{tyre.flat?"Puncture / Flat":num(tyre.pressureKpa==null?null:tyre.pressureKpa/6.894757)+" psi"}</div>
         <div class="zones">{#each zones as temp,j}
           <span class:cold={temp<70} class:hot={temp>100}>{zones.length===3?"IMO"[j]:""} {num(temp,0)}°</span>
         {:else}—{/each}</div>
@@ -72,6 +74,11 @@
       </section>
     {/each}
   </div>
+  {#if pit.extended}
+    {@const tyre=tape.active?null:currentSummary(sample)?.limit}
+    <div class="row">Limit {tyre?.name??"N/A"} · {tyre?.rate!=null?num(tyre.rate,2):"N/A"} %/lap <span>{compound(f.tyres[0])}</span></div>
+    <small>Flatspot: N/A · 1.0 = new (assumed)</small>
+  {/if}
 {:else}
   <div class="row gold"><span>{me?.inPits?"IN PIT":"PIT BRAKE"}</span><b>{me?.inPits?"—":distance==null?"Set marker":num(distance,0)+" m"}</b></div>
   <div class="rail"><div style:width={distance==null||me?.inPits?"0%":Math.max(0,100-distance/10)+"%"} style="background:#ffb83e"></div></div>

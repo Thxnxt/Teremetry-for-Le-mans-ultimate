@@ -42,6 +42,12 @@ pub struct Tyre {
     pub life_pct: Option<f64>,
     pub brake_c: Option<f64>,
     pub flat: bool,
+    pub compound_index: Option<u8>,
+    pub compound_type: Option<u8>,
+    pub compound_name: Option<String>,
+    pub optimal_c: Option<f64>,
+    pub inner_c: Option<[f64; 3]>,
+    pub carcass_c: Option<f64>,
 }
 
 #[derive(Serialize, Clone, Debug, Default)]

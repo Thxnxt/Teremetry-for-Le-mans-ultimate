@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {config,saveTyres,measuredDeg} from "../lib/tyres.svelte";
   import {measured,outlook,pit,savePit,trackKey,laneDefault} from "../lib/pit.svelte";
   import {defaults} from "../lib/strategy";
   import {settings,save} from "../lib/layout.svelte";
@@ -18,6 +19,7 @@
   function reset(){
     if(d) delete pit.losses[trackKey(d.r)];
     Object.assign(pit,defaults,{scenario:pit.scenario});
+    config.measured=false;saveTyres();
     settings.reserve=1;
     save();savePit();
   }
@@ -107,6 +109,8 @@
         <div class="line">Over <b>{sign(b.over)} / {sign(b.overLead)} s</b></div>
       {:else}<p>N/A · Need same-lap gaps and pace for both cars.</p>{/if}
       <p>Assumed · one lap, equal tyre model. Net = rival time − yours. Fresh pace includes cold penalty on exit.</p>
+      <label>Use measured tyre deg<input type="checkbox" bind:checked={config.measured} onchange={()=>queueMicrotask(saveTyres)}/></label>
+      <p>Tyre deg · {measuredDeg(mock)==null?"Assumed":"Measured"} {fmt(measuredDeg(mock)??pit.deg,3)} s/lap {mock?"· Demo":""}</p>
       {#each assumptions as [k,title]}
         <label>{title}<input type="number" min="0" step=".1" bind:value={pit[k]} onchange={store}/></label>
       {/each}

@@ -6,6 +6,7 @@
   import {layout,settings,save,reset,profiles,selectProfile,WIDGETS} from "./lib/layout.svelte";
   import Strategy from "./widgets/Strategy.svelte";
   import {desk,pit,savePit,trackKey} from "./lib/pit.svelte";
+  import Tyres from "./widgets/Tyres.svelte";
   import Replay from "./widgets/Replay.svelte";
   import {tape,closeReplay} from "./lib/replay.svelte";
   import Analysis from "./widgets/Analysis.svelte";
@@ -16,7 +17,7 @@
     msg:Message;race:Race|null;ui:UiState;version:string;edit:()=>void;toggle:()=>void;
     show:()=>void;updates:Snippet;tools:Snippet;web:boolean
   }=$props();
-  const nav=[["Overlays",Blocks],["Analysis",Activity],["Strategy",SlidersHorizontal],["Replay",Play],["Layouts",LayoutDashboard],["Settings",Settings2],["Diagnostics",Activity]] as const;
+  const nav=[["Overlays",Blocks],["Analysis",Activity],["Strategy",SlidersHorizontal],["Tyres",Activity],["Replay",Play],["Layouts",LayoutDashboard],["Settings",Settings2],["Diagnostics",Activity]] as const;
   let page=$state(sessionStorage.getItem("lastDiagnostic")==="yes"?"Diagnostics":"Overlays");
   $effect(()=>sessionStorage.setItem("lastDiagnostic",page==="Diagnostics"?"yes":"no"));
   $effect(()=>{desk.page=page});
@@ -36,7 +37,7 @@
     <div class="brand"><i></i>TEREMETY</div>
     <small>WORKSPACE</small>
     {#each nav as [name,Icon]}
-      <button class:chosen={page===name} disabled={tape.active && !["Replay","Analysis"].includes(name)} onclick={()=>{if(tape.active)tape.playing=false;page=name}}><Icon size={18}/>{name}</button>
+      <button class:chosen={page===name} disabled={tape.active && !["Replay","Analysis","Tyres"].includes(name)} onclick={()=>{if(tape.active)tape.playing=false;page=name}}><Icon size={18}/>{name}</button>
     {/each}
     <div class="foot"><Radio size={16}/> LMU · v{version}</div>
   </aside>
@@ -55,6 +56,15 @@
       {/if}
     </header>
     <article>
+      {#if ui.duplicate||ui.conflicts}
+        <div role="alert" style="padding:12px;background:#352819;color:#ffcd82;border-left:3px solid #ffb855">
+          {#if ui.duplicate}<strong>Another Teremety instance is running. Quit the extra copy from the tray, then restart.</strong>{/if}
+          {#if ui.conflicts}
+            <div>Hotkeys unavailable · {["E","H","D"].filter((_,i)=>(ui.conflicts??0)&(1<<i)).map(k=>"Ctrl+Shift+"+k).join(", ")}.
+            Check shortcut conflicts. Use Edit Layout Mode, Show HUD, the tray launcher or Diagnostics → Start Recording.</div>
+          {/if}
+        </div>
+      {/if}
       <div class="heading"><h1>{page}</h1>
         {#if !tape.active}<button onclick={show}><Monitor size={16}/>{web?"Preview HUD":"Show HUD"}</button>{/if}
       </div>
@@ -99,6 +109,8 @@
             </section>
           {/each}
         </div>
+      {:else if page==="Tyres"}
+        <Tyres mock={ui.mock}/>
       {:else if page==="Replay"}
         <Replay {race} mock={ui.mock} compare={()=>{tape.playing=false;page="Analysis"}}/>
       {:else if page==="Strategy"}

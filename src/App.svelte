@@ -5,6 +5,7 @@
   import {attachRecorder,debug} from "./lib/recorder.svelte";
   import {probe} from "./lib/profiler";
   import {attachSessions,scoring,collect,tape} from "./lib/replay.svelte";
+  import {sampleTyres,attachTyres} from "./lib/tyres.svelte";
   import Launcher from "./Launcher.svelte";
   import {pit,desk,startStrategy} from "./lib/pit.svelte";
   import {demo} from "./lib/demo";
@@ -176,6 +177,10 @@
       : !(visible || layout.strategy.visible)) return;
     return untrack(()=>startStrategy(()=>({r:race,f:msg.frame,mock:ui.mock,margin:settings.reserve})));
   });
+  $effect(()=>{
+    if(web||(!launcher&&(!ui.hud||ui.mock||tape.active||!layout.tyres.visible)))return;
+    return attachTyres(launcher);
+  });
   let documentVisible=$state(!document.hidden);
   $effect(()=>{
     feed.active=documentVisible && (web || (launcher ? !ui.panel_hidden : !!ui.hud))
@@ -217,7 +222,11 @@
         if(!msg.frame) receive(null);
         if (!msg.frame) onRace(null);
       }),
-      listen<Race | null>("race", (e) => {if(!ui.mock&&!tape.active){onRace(e.payload);if(launcher)scoring(e.payload,msg,false,feed.epoch)}}),
+      listen<Race | null>("race", (e) => {if(!ui.mock&&!tape.active){onRace(e.payload);if(launcher){
+          scoring(e.payload,msg,false,feed.epoch);
+          if(layout.tyres.visible&&msg.state==="live"&&e.payload&&msg.frame)
+            sampleTyres(e.payload,msg.frame,!!ui.hud);
+        }}}),
       listen("check-updates",()=>{if(launcher) void checkForUpdates()}),
       listen<UiState>("ui-state", (e) => {
         if (ui.mock !== e.payload.mock) {

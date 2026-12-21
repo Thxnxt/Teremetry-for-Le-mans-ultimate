@@ -18,8 +18,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -27,18 +27,19 @@ jobs:
       - name: Configure updater for this repository
         shell: pwsh
         env:
-          UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
+          UPDATER_PUBLIC_KEY: ${{ secrets.TAURI_UPDATER_PUBLIC_KEY || vars.TAURI_UPDATER_PUBLIC_KEY }}
         run: |
+          $ErrorActionPreference = "Stop"
           $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $packageVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $rustVersion = [regex]::Match((Get-Content src-tauri/Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
-          if ($version -notmatch '^\d+\.\d+\.\d+$' -or
+          if ($version -cnotmatch '^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$' -or
               $env:GITHUB_REF_NAME -cne "v$version" -or
               $packageVersion -ne $version -or $rustVersion -ne $version) {
-            throw "The tag, package.json, Tauri config and Rust package must use the same stable version."
+            throw "The tag, package.json, Tauri config and Rust package must use the same supported version."
           }
           if ([string]::IsNullOrWhiteSpace($env:UPDATER_PUBLIC_KEY)) {
-            throw "Set the repository variable TAURI_UPDATER_PUBLIC_KEY before building a release."
+            throw "Set the secret or repository variable TAURI_UPDATER_PUBLIC_KEY before building a release."
           }
           @{
             bundle = @{ createUpdaterArtifacts = $true }
@@ -49,9 +50,24 @@ jobs:
               }
             }
           } | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 .release-config.json
+      - name: Verify MSVC host
+        shell: pwsh
+        run: |
+          if ((rustc -vV) -notcontains 'host: x86_64-pc-windows-msvc') { throw 'Expected Windows x64 MSVC' }
       - run: npm ci
       - run: npm run check
+      - run: node --experimental-strip-types --test
       - run: cargo test --locked -p lmu-telemetry
+      - name: Read reviewed release notes
+        id: notes
+        shell: pwsh
+        run: |
+          $path = "RELEASE_NOTES_$env:GITHUB_REF_NAME.md"
+          $body = if (Test-Path -LiteralPath $path) { Get-Content -LiteralPath $path -Raw } else { "Teremety $env:GITHUB_REF_NAME" }
+          $delimiter = [guid]::NewGuid().ToString()
+          "body<<$delimiter" >> $env:GITHUB_OUTPUT
+          $body >> $env:GITHUB_OUTPUT
+          $delimiter >> $env:GITHUB_OUTPUT
       - name: Require signing credentials
         shell: pwsh
         env:
@@ -70,10 +86,11 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Teremety ${{ github.ref_name }}
-          generateReleaseNotes: true
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
-          prerelease: false
-          uploadUpdaterJson: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          # Never attach an updater manifest to preview builds.
+          uploadUpdaterJson: ${{ !contains(github.ref_name, '-') }}
           uploadUpdaterSignatures: true
           updaterJsonPreferNsis: true
           args: --config .release-config.json

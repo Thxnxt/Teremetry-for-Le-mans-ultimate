@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 // npm version has already updated package.json and will commit staged files.
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
-if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Expected a stable version");
+if (!/^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/.test(version)) throw new Error("Expected X.Y.Z or X.Y.Z-beta.N (also alpha/rc)");
 
 const edits = [
   ["src-tauri/tauri.conf.json", /("version": ")[^"]+"/],
@@ -16,4 +16,4 @@ const edits = [
 });
 
 for (const [path, content] of edits) writeFileSync(path, content);
-execFileSync("git", ["add", "--", ...edits.map(([path]) => path)]);
+if(process.env.npm_config_git_tag_version!=="false" && process.env.npm_config_git_tag_version!=="" && process.env.npm_lifecycle_event==="version") execFileSync("git", ["add", "--", ...edits.map(([path]) => path)]);

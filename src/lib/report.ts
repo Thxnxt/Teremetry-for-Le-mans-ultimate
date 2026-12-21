@@ -6,6 +6,8 @@ export type Manual={averageFps?:number;low1?:number;gpuPct?:number};
 
 export function fmt(x:Metric|undefined){
   if(typeof x!=="number")return x??"N/A";
+  if(!Number.isFinite(x))return "N/A";
+  if(Number.isInteger(x))return String(x);
   return x>0 && x<0.01 ? x.toPrecision(3) : x.toFixed(2);
 }
 const clean=(s:string)=>s.replace(/[|\r\n<>]/g," ");

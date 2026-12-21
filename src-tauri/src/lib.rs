@@ -26,6 +26,9 @@ struct Flags {
     panel_hidden: AtomicBool,
     hud_rate: AtomicU8,
     panel_rate: AtomicU8,
+    conflicts: AtomicU8,
+    duplicate: AtomicBool,
+    track: std::sync::Mutex<String>,
 }
 
 #[derive(serde::Serialize, Clone, Copy)]
@@ -35,6 +38,8 @@ struct UiState {
     hud: bool,
     panel_hidden: bool,
     updates_enabled: bool,
+    conflicts: u8,
+    duplicate: bool,
 }
 
 fn ui_state(app: &AppHandle) -> UiState {
@@ -44,6 +49,8 @@ fn ui_state(app: &AppHandle) -> UiState {
         mock: f.mock.load(Ordering::Relaxed),
         hud: f.hud.load(Ordering::Relaxed),
         panel_hidden: f.panel_hidden.load(Ordering::Relaxed),
+        conflicts: f.conflicts.load(Ordering::Relaxed),
+        duplicate: f.duplicate.load(Ordering::Relaxed),
         updates_enabled: app.config().plugins.0.contains_key("updater"),
     }
 }
@@ -59,7 +66,7 @@ fn apply_edit(app: &AppHandle, edit: bool) -> tauri::Result<()> {
         w.set_ignore_cursor_events(!edit)?;
         if edit {
             w.show()?;
-            app.state::<Flags>().hud.store(true, Ordering::Relaxed);
+            set_hud(app,true);
             app.state::<Flags>().panel_hidden.store(true, Ordering::Relaxed);
             w.set_focus()?;
         }
@@ -70,7 +77,9 @@ fn apply_edit(app: &AppHandle, edit: bool) -> tauri::Result<()> {
 
 fn apply_mock(app: &AppHandle, mock: bool) -> tauri::Result<()> {
     if app.state::<sessions::Sessions>().busy(){return Ok(())}
-    app.state::<Flags>().mock.store(mock, Ordering::Relaxed);
+    if app.state::<Flags>().mock.swap(mock, Ordering::Relaxed)!=mock {
+        log(app,if mock {"demo mode on"} else {"demo mode off"});
+    }
     app.emit("ui-state", ui_state(app))
 }
 
@@ -88,7 +97,7 @@ fn switch_panel(app: &AppHandle, panel_visible: bool) -> tauri::Result<()> {
         }
     }
     let flags = app.state::<Flags>();
-    flags.hud.store(!panel_visible, Ordering::Relaxed);
+    set_hud(app,!panel_visible);
     flags.panel_hidden.store(!panel_visible, Ordering::Relaxed);
     app.emit("ui-state", ui_state(app))
 }
@@ -153,13 +162,32 @@ async fn export_csv(app: AppHandle, rows: Vec<[f64; 11]>) -> Result<String, Stri
     }).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }
 
+fn set_hud(app:&AppHandle,visible:bool){
+    if app.state::<Flags>().hud.swap(visible, Ordering::Relaxed)!=visible {
+        log(app,if visible {"HUD shown"} else {"HUD hidden"});
+    }
+}
+
+// The OS releases the lock on process exit, including crashes.
+fn instance_lock(app:&AppHandle)->std::io::Result<std::fs::File>{
+    let dir=app.path().local_data_dir().map_err(std::io::Error::other)?.join("Teremety");
+    std::fs::create_dir_all(&dir)?;
+    let file=std::fs::OpenOptions::new().create(true).truncate(false).write(true).read(true)
+        .open(dir.join("instance.lock"))?;
+    file.try_lock()?;
+    Ok(file)
+}
+
 fn log(app: &AppHandle, line: &str) {
-    eprintln!("{line}");
-    let Ok(dir) = app.path().app_log_dir() else { return };
+    let Ok(root) = app.path().local_data_dir() else { return };
+    let dir=root.join("Teremety").join("logs");
+    let flags=app.state::<Flags>();
+    let track=flags.track.lock().unwrap_or_else(|e|e.into_inner());
+    let track=if flags.mock.load(Ordering::Relaxed) {"Monza (Demo)"} else if track.is_empty() {"N/A"} else {track.as_str()};
     let _ = std::fs::create_dir_all(&dir);
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("teremety.log")) {
-        let secs = std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs());
-        let _ = writeln!(f, "{secs} {line}");
+        let ms = std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis());
+        let _ = writeln!(f, "utc_ms={ms} pid={} track={track:?} {}",std::process::id(),line.replace(['\r','\n']," "));
     }
 }
 
@@ -168,6 +196,8 @@ fn telemetry_loop(app: AppHandle) {
     let library = app.state::<laps::Library>();
     let mut book = laps::Book::default();
     let mut shown = None;
+    let mut logged = None;
+    let mut last_track=String::new();
     let flags = app.state::<Flags>();
     let rec = app.state::<recorder::Recorder>();
     let sessions=app.state::<sessions::Sessions>();
@@ -214,10 +244,28 @@ fn telemetry_loop(app: AppHandle) {
             rec.count(2, reads.stale);
         }
 
+        if let Some(r)=engine.race.as_ref().filter(|_|msg.state==Link::Live) {
+            if r.track!=last_track {
+                last_track.clone_from(&r.track);
+                flags.track.lock().unwrap_or_else(|e|e.into_inner()).clone_from(&last_track);
+            }
+        }
+        let state=match msg.state {
+            Link::Waiting if msg.detail.contains("not found")=>"not found",
+            Link::Live=>"live", Link::Mismatch=>"mismatch", Link::Verifying=>"verifying", _=>"waiting"
+        };
+        if logged!=Some(state) {
+            log(&app,&format!("LMU_Data {state}"));
+            logged=Some(state);
+            if state!="live" {
+                last_track.clear();
+                flags.track.lock().unwrap_or_else(|e|e.into_inner()).clear();
+            }
+        }
         let key = (msg.state, msg.caps, (msg.state != Link::Live).then(|| msg.detail.clone()));
         let changed = shown.as_ref() != Some(&key);
         if changed {
-            log(&app, &format!("{:?}: {} {:?}", msg.state, msg.detail, msg.caps));
+            // UI details may fluctuate even if the connection state is unchanged.
             shown = Some(key);
         }
         if let Some(f) = &msg.frame {
@@ -278,7 +326,7 @@ pub fn run() {
                         if let Some(w) = app.get_webview_window(WINDOW) {
                             let show = !w.is_visible().unwrap_or(true);
                             if (if show { w.show() } else { w.hide() }).is_ok() {
-                                app.state::<Flags>().hud.store(show, Ordering::Relaxed);
+                                set_hud(app,show);
                                 let _ = app.emit("ui-state", ui_state(app));
                             }
                         }
@@ -308,12 +356,24 @@ pub fn run() {
             });
 
             // Another program may own a hotkey. The tray still works, so carry on.
-            for key in [edit_key, hide_key, debug_key] {
+            match instance_lock(app.handle()) {
+                Ok(file)=>{app.manage(file);}
+                Err(e) if e.kind()==std::io::ErrorKind::WouldBlock=>{
+                    app.state::<Flags>().duplicate.store(true,Ordering::Relaxed);
+                    log(app.handle(),"another instance active");
+                }
+                Err(e)=>log(app.handle(),&format!("instance check unavailable: {}",e.kind())),
+            }
+            for (key,name,bit) in [(edit_key,"E",1),(hide_key,"H",2),(debug_key,"D",4)] {
                 if let Err(e) = app.global_shortcut().register(key) {
                     if key == debug_key { app.state::<recorder::Recorder>().conflict.store(true, Ordering::Relaxed); }
-                    log(app.handle(), &format!("hotkey not registered: {e}"));
+                    app.state::<Flags>().conflicts.fetch_or(bit,Ordering::Relaxed);
+                    log(app.handle(), &format!("hotkey Ctrl+Shift+{name} failed: {e}"));
+                }else{
+                    log(app.handle(), &format!("hotkey Ctrl+Shift+{name} registered"));
                 }
             }
+            app.emit("ui-state",ui_state(app.handle()))?;
 
             let edit = MenuItem::with_id(app, "edit", "Edit mode (Ctrl+Shift+E)", true, None::<&str>)?;
             let mock = MenuItem::with_id(app, "mock", "Demo data on/off", true, None::<&str>)?;

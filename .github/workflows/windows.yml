@@ -10,18 +10,23 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - uses: dtolnay/rust-toolchain@stable
+      - name: Verify MSVC host
+        shell: pwsh
+        run: |
+          if ((rustc -vV) -notcontains 'host: x86_64-pc-windows-msvc') { throw 'Expected Windows x64 MSVC' }
       - run: npm ci
       - run: npm run check
+      - run: node --experimental-strip-types --test
       - run: npm run build
       - run: cargo check --locked
         working-directory: src-tauri
       - run: cargo test --locked -p lmu-telemetry
       - run: npm run tauri build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: teremety-installer
           path: target/release/bundle/nsis/*.exe

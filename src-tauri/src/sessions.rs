@@ -232,6 +232,18 @@ fn handle(app: AppHandle, op: String, id: String, data: Value) -> Result<Value, 
                 *s.reader.lock().unwrap() = None;
                 s.replay.store(false, Relaxed);
             }
+            "tyres" => {
+                let mut reader = s.reader.lock().unwrap();
+                let (name,file,idx) = reader.as_mut().ok_or_else(||err("No replay"))?;
+                if *name != id {return Err(err("Session changed"))}
+                let start = data.as_u64().ok_or_else(||err("Invalid offset"))? as usize;
+                let mut wheels = vec![];
+                for i in start..idx.keys.len().min(start.saturating_add(128)) {
+                    let mut row = idx.read(file,i)?;
+                    wheels.push(row["frame"].get_mut("tyres").map(Value::take).unwrap_or(Value::Null));
+                }
+                return Ok(Value::Array(wheels))
+            }
             "trace" => {
                 let mut reader = s.reader.lock().unwrap();
                 let (name, file, idx) = reader.as_mut().ok_or_else(|| err("No replay"))?;

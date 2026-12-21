@@ -66,6 +66,11 @@ Branch builds attach an installer to the Actions run. Stable version tags such
 as `v0.1.0` build a signed NSIS installer and attach it with `latest.json` to a
 draft GitHub Release. Publish the draft after testing the installer.
 
+For preview builds use `npm version 0.5.0-beta.1 --no-git-tag-version --ignore-scripts`
+then `node tools/sync-version.mjs` before reviewing the diff. Preview tags
+(alpha, beta or rc with a numeric suffix) produce draft pre-releases without
+latest.json. The public key can also be supplied as a secret, which takes priority.
+
 1. Use a repository with public release downloads. The updater reads
    `releases/latest/download/latest.json` from the repository that built it.
 2. Generate a signing key outside the checkout with
@@ -105,7 +110,7 @@ have no update endpoint.
 Limits:
 
 - `LMU_Data` has **no layout version and no update counters** (`mVersionUpdateBegin/End`
-  belong to the older rF2 plugin). `gameVersion` is shown and logged.
+  belong to the older rF2 plugin). `gameVersion` is shown when available.
 - The layout comes from the community mirror
   [TinyPedal/pyLMUSharedMemory](https://github.com/TinyPedal/pyLMUSharedMemory) (MIT),
   not from the official header. `tools/verify_header.cpp` compares it with yours.
@@ -115,7 +120,7 @@ After a game update that changes the layout: update the mirror, run
 `python tools/gen_layout.py <folder containing pyLMUSharedMemory>`, rebuild,
 and run `lmu-diag` again. (On PowerShell the command is `python`, the same.)
 
-Log file: `%LOCALAPPDATA%\app.teremety.overlay\logs\teremety.log`
+Log file: `%LOCALAPPDATA%\Teremety\logs\teremety.log`
 
 ## Assumptions to confirm in game
 
