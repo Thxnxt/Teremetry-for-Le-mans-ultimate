@@ -4,6 +4,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import {attachRecorder,debug} from "./lib/recorder.svelte";
   import {probe} from "./lib/profiler";
+  import {attachSessions,scoring,collect,tape} from "./lib/replay.svelte";
   import Launcher from "./Launcher.svelte";
   import {pit,desk,startStrategy} from "./lib/pit.svelte";
   import {demo} from "./lib/demo";
@@ -170,7 +171,7 @@
   $effect(()=>{
     const panel=launcher && !webHud;
     const visible=layout.fuel.visible || layout.pit.visible;
-    if(!feed.active) return;
+    if(!feed.active || tape.active) return;
     if(panel ? !(desk.page==="Strategy" || (desk.page==="Overlays" && visible))
       : !(visible || layout.strategy.visible)) return;
     return untrack(()=>startStrategy(()=>({r:race,f:msg.frame,mock:ui.mock,margin:settings.reserve})));
@@ -188,7 +189,7 @@
     void invoke("input_rate",{rate}).catch(console.error);
   });
   $effect(()=>{
-    if(!ui.mock || !feed.active) return;
+    if(!ui.mock || !feed.active || tape.active) return;
     function updateDemo(){
       const data=demo((performance.now()-feed.epoch)/1000,pit.scenario);
       msg={state:"mock",detail:"Monza demo",frame:data.frame};
@@ -205,17 +206,18 @@
       ui.mock=true;
       return ()=>document.removeEventListener("visibilitychange",visibility);
     }
+    const disposeSessions=launcher?attachSessions():null;
     const detach=attachRecorder(launcher,()=>ui);
     getVersion().then((version) => (appVersion = version));
     const unlisten = [
-      listen<Packet>("inputs", e=>{if (!ui.mock) receive(e.payload)}),
+      listen<Packet>("inputs", e=>{if (!ui.mock&&!tape.active){receive(e.payload);if(launcher)collect(e.payload)}}),
       listen<Message>("telemetry", (e) => {
-        if(ui.mock || e.payload.state==="mock") return;
+        if(tape.active || ui.mock || e.payload.state==="mock") return;
         msg = e.payload;
         if(!msg.frame) receive(null);
         if (!msg.frame) onRace(null);
       }),
-      listen<Race | null>("race", (e) => {if(!ui.mock) onRace(e.payload)}),
+      listen<Race | null>("race", (e) => {if(!ui.mock&&!tape.active){onRace(e.payload);if(launcher)scoring(e.payload,msg,false,feed.epoch)}}),
       listen("check-updates",()=>{if(launcher) void checkForUpdates()}),
       listen<UiState>("ui-state", (e) => {
         if (ui.mock !== e.payload.mock) {
@@ -244,7 +246,7 @@
     });
     return () => {
       document.removeEventListener("visibilitychange",visibility);
-      detach();
+      disposeSessions?.();detach();
       unlisten.forEach((p) => p.then((off) => off()));
     };
   });

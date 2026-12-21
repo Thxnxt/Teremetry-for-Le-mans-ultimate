@@ -3,7 +3,7 @@ import type {Frame} from "./types";
 import {demoInputs} from "./demo";
 
 export type Input = Pick<Frame,"speedKmh"|"gear"|"throttle"|"brake"|"clutch"|"steeringDeg"|"absActive"|"tcActive">;
-export type Packet = [number,number,number,number,number|null,number,boolean,boolean];
+export type Packet = [number,number,number,number,number|null,number,boolean,boolean,([number,number,number,number]|null)?];
 export const feed = $state({active:false, mock:false, consumers:0, epoch:performance.now()});
 let live:Input|null = null;
 export function receive(packet:Packet|null) {

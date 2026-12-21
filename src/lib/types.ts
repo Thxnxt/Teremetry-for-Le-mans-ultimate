@@ -25,6 +25,9 @@ export interface Race {
   track: string;
   driverId: number;
   lap: number;
+  invalid?:boolean;
+  sector?:number;
+  lapTime?:number;
   distance: number | null;
   length: number;
   elapsed: number;

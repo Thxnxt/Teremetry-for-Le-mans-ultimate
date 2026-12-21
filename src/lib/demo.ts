@@ -23,7 +23,7 @@ export function demo(t: number, scenario='A') {
     return {...car,position};
   });
   const race: Race = {
-    track:"Monza",session:10,driverId:4,lap:current.number,
+    track:"Monza",session:10,driverId:4,lap:current.number,sector:current.sector,lapTime:current.time,
     leaderLaps:entries[0].completedLaps,leaderLapDist:entries[0].progress*5793,leaderPace:96,
     elapsed:t,remaining:timed?(9.05-fraction)*107.2:null,pace:107.2,distance,length:5793,
     maxLaps:timed?null:current.number+16,plannedLaps:(timed?10:17)-fraction,

@@ -1,6 +1,7 @@
 <script lang="ts">
   import {invoke} from "@tauri-apps/api/core";
   import {listen} from "@tauri-apps/api/event";
+  import {tape,player} from "../lib/replay.svelte";
   import {demoLaps} from "../lib/demo";
   import {highlights,signed,stamp,type Lap,type Point} from "../lib/laps";
   let {mock,web}:{mock:boolean;web:boolean}=$props();
@@ -22,6 +23,7 @@
     function show(list:Lap[]){
       laps=list;ref=0;cmp=1;reset();
     }
+    if(tape.active){show(player.laps);return}
     if(mock){show(demoLaps);return}
     if(web){show([]);return}
     async function reload(){
@@ -146,7 +148,7 @@
 </script>
 {#if a&&b}
   <section class="analysis">
-    <div class="heading"><h3>{a.track} · {a.car} {a.class}</h3><span>{mock?"Demo":"Session"} · {a.length} m</span></div>
+    <div class="heading"><h3>{a.track} · {a.car} {a.class}</h3><span>{tape.active?"Replay":mock?"Demo":"Session"} · {a.length} m</span></div>
     <div class="pair">
       {#each ["Reference Lap","Comparison Lap"] as label,i}
         <label style:color={i?gold:cyan}>{label}

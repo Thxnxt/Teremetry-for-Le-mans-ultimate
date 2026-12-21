@@ -1,5 +1,6 @@
 <script lang="ts">
   import type {Frame} from "../lib/types";
+  import {tape,player} from "../lib/replay.svelte";
   import {untrack} from "svelte";
   import {animate,feed,type Input} from "../lib/inputs.svelte";
   import {layout,settings} from "../lib/layout.svelte";
@@ -8,6 +9,11 @@
   let current=$state.raw<Input|null>(null);
   const f=$derived(current??base);
   $effect(()=>{
+    if(tape.active){
+      const v=player.packet;
+      if(v)current={speedKmh:v[0],gear:v[1],throttle:v[2],brake:v[3],clutch:v[4],steeringDeg:v[5],absActive:v[6],tcActive:v[7]};
+      return;
+    }
     if(!feed.active || !layout.inputs.visible) return;
     const rate=settings.refresh===30?30:60;
     const {mock,epoch}=feed;
@@ -19,6 +25,19 @@
       current=null;
       feed.consumers--;
     };
+  });
+  $effect(()=>{
+    if(!tape.active)return;
+    const ctx=canvas.getContext("2d");
+    if(!ctx)return;
+    canvas.width=540;canvas.height=164;
+    ctx.scale(2,2);ctx.lineWidth=2;
+    const t=tape.pos;
+    for(const i of [2,3]){
+      ctx.strokeStyle=i===2?"#26e762":"#ff384b";ctx.beginPath();
+      for(const p of player.trace)if(p[0]>=t-6000 && p[0]<=t)ctx.lineTo(270-(t-p[0])*.045,80-p[i+1]*.078);
+      ctx.stroke();
+    }
   });
   const pedals=[
     {name:"Clutch",key:"clutch",color:"#7bcfff"},

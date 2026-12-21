@@ -6,6 +6,8 @@
   import {layout,settings,save,reset,profiles,selectProfile,WIDGETS} from "./lib/layout.svelte";
   import Strategy from "./widgets/Strategy.svelte";
   import {desk,pit,savePit,trackKey} from "./lib/pit.svelte";
+  import Replay from "./widgets/Replay.svelte";
+  import {tape,closeReplay} from "./lib/replay.svelte";
   import Analysis from "./widgets/Analysis.svelte";
   import Recorder from "./widgets/Recorder.svelte";
   import Panel from "./widgets/Panel.svelte";
@@ -14,7 +16,7 @@
     msg:Message;race:Race|null;ui:UiState;version:string;edit:()=>void;toggle:()=>void;
     show:()=>void;updates:Snippet;tools:Snippet;web:boolean
   }=$props();
-  const nav=[["Overlays",Blocks],["Analysis",Activity],["Strategy",SlidersHorizontal],["Layouts",LayoutDashboard],["Settings",Settings2],["Diagnostics",Activity]] as const;
+  const nav=[["Overlays",Blocks],["Analysis",Activity],["Strategy",SlidersHorizontal],["Replay",Play],["Layouts",LayoutDashboard],["Settings",Settings2],["Diagnostics",Activity]] as const;
   let page=$state(sessionStorage.getItem("lastDiagnostic")==="yes"?"Diagnostics":"Overlays");
   $effect(()=>sessionStorage.setItem("lastDiagnostic",page==="Diagnostics"?"yes":"no"));
   $effect(()=>{desk.page=page});
@@ -34,21 +36,27 @@
     <div class="brand"><i></i>TEREMETY</div>
     <small>WORKSPACE</small>
     {#each nav as [name,Icon]}
-      <button class:chosen={page===name} onclick={()=>page=name}><Icon size={18}/>{name}</button>
+      <button class:chosen={page===name} disabled={tape.active && !["Replay","Analysis"].includes(name)} onclick={()=>{if(tape.active)tape.playing=false;page=name}}><Icon size={18}/>{name}</button>
     {/each}
     <div class="foot"><Radio size={16}/> LMU · v{version}</div>
   </aside>
   <main>
     <header>
+      {#if tape.active}
+        <strong style="color:#ffbf62">REPLAY MODE</strong>
+        <button onclick={()=>{page="Replay";void closeReplay()}}>Exit Replay</button>
+      {:else}
+      {#if tape.recording}<strong style="color:#ff7979">● REC</strong>{/if}
       <span class="link" class:online={msg.frame}><i></i>{ui.mock?"Mock · Connected to LMU":msg.state==="live"?"LMU connected":msg.state==="waiting"?"Waiting for LMU":msg.state}</span>
       <span class="version">v{version}</span>
       {@render updates()}
-      <button class:chosen={ui.mock} onclick={toggle}><Play size={14}/> Demo Mode</button>
+      <button disabled={tape.recording||tape.busy} class:chosen={ui.mock} onclick={toggle}><Play size={14}/> Demo Mode</button>
       <button class="primary" onclick={edit}><Move size={15}/> Edit Layout Mode</button>
+      {/if}
     </header>
     <article>
       <div class="heading"><h1>{page}</h1>
-        <button onclick={show}><Monitor size={16}/>{web?"Preview HUD":"Show HUD"}</button>
+        {#if !tape.active}<button onclick={show}><Monitor size={16}/>{web?"Preview HUD":"Show HUD"}</button>{/if}
       </div>
       {#if page==="Overlays"}
         <div class="hero">
@@ -91,6 +99,8 @@
             </section>
           {/each}
         </div>
+      {:else if page==="Replay"}
+        <Replay {race} mock={ui.mock} compare={()=>{tape.playing=false;page="Analysis"}}/>
       {:else if page==="Strategy"}
         <Strategy mock={ui.mock}/>
       {:else if page==="Analysis"}

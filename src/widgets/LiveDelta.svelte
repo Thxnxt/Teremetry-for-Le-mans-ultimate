@@ -1,4 +1,6 @@
 <script lang="ts">
+  import {tape,player} from "../lib/replay.svelte";
+  import {replayDelta} from "../lib/session";
   import {listen} from "@tauri-apps/api/event";
   import {isTauri} from "@tauri-apps/api/core";
   import {getCurrentWindow} from "@tauri-apps/api/window";
@@ -9,8 +11,9 @@
   let data=$state.raw<Delta|null>(null);
   const hud=isTauri() && getCurrentWindow().label==="overlay";
   const color=(v:number|null)=>v==null||Math.abs(v)<.005?"#afbdce":v<0?"#37ed99":"#ff5869";
-  const hint=$derived(settings.reference==="Demo Best"?"Enable Demo Mode":hud?"Waiting for a valid lap":"Show HUD to compare");
+  const hint=$derived(tape.active?"No complete reference":settings.reference==="Demo Best"?"Enable Demo Mode":hud?"Waiting for a valid lap":"Show HUD to compare");
   $effect(()=>{
+    if(tape.active){data=player.row?replayDelta(player.row.index,player.laps.find(l=>l.valid)):null;return}
     data=null;
     if(!layout.liveDelta.visible || !feed.active)return;
     if(feed.mock){
@@ -28,7 +31,7 @@
   });
 </script>
 <div class="delta">
-  <div class="top"><b>LIVE DELTA</b><span>{feed.mock?"Demo · ":""}{settings.reference}</span></div>
+  <div class="top"><b>LIVE DELTA</b><span>{tape.active?"Replay · First valid":(feed.mock?"Demo · ":"")+settings.reference}</span></div>
   <div class="times">
     <strong style:color={color(data?.[0]??null)}>{data?signed(data[0]):"—"}</strong>
     <div>{data?stamp(data[1]):hint}<small>{data?Math.abs(data[3])<.001?"STEADY":data[3]<0?"↘ GAINING":"↗ LOSING":"ESTIMATED LAP"}</small></div>

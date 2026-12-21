@@ -1,6 +1,7 @@
 //! Tauri shell: overlay window, tray, hotkeys, and the telemetry thread.
 
 mod recorder;
+mod sessions;
 mod laps;
 #[cfg(windows)]
 mod system;
@@ -68,6 +69,7 @@ fn apply_edit(app: &AppHandle, edit: bool) -> tauri::Result<()> {
 }
 
 fn apply_mock(app: &AppHandle, mock: bool) -> tauri::Result<()> {
+    if app.state::<sessions::Sessions>().busy(){return Ok(())}
     app.state::<Flags>().mock.store(mock, Ordering::Relaxed);
     app.emit("ui-state", ui_state(app))
 }
@@ -168,14 +170,22 @@ fn telemetry_loop(app: AppHandle) {
     let mut shown = None;
     let flags = app.state::<Flags>();
     let rec = app.state::<recorder::Recorder>();
+    let sessions=app.state::<sessions::Sessions>();
     let mut tick = 0u32;
     let mut deadline = Instant::now();
     loop {
         let started = Instant::now();
+        if sessions.replay.load(Ordering::Relaxed) {
+            if shown.take().is_some() {book=laps::Book::default();engine=Engine::new(false);}
+            deadline=Instant::now();
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        }
         let mock = flags.mock.load(Ordering::Relaxed);
         engine.set_mock(mock);
         // The webviews synthesize Monza locally. No shared-memory polling in demo.
         if mock {
+            if sessions.rate.load(Ordering::Relaxed)>0 {let _=app.emit_to("launcher","demo-capture",());}
             if shown.is_some() {
                 book = laps::Book::default();
             }
@@ -186,11 +196,11 @@ fn telemetry_loop(app: AppHandle) {
         let hud = flags.hud.load(Ordering::Relaxed);
         let panel = !flags.panel_hidden.load(Ordering::Relaxed);
         let a = if hud { flags.hud_rate.load(Ordering::Relaxed) } else { 0 };
-        let b = if panel { flags.panel_rate.load(Ordering::Relaxed) } else { 0 };
+        let b = sessions.rate.load(Ordering::Relaxed).max(if panel { flags.panel_rate.load(Ordering::Relaxed) } else { 0 });
         let delta = hud && library.mode.load(Ordering::Relaxed) != 0;
         let stride = match a.max(b).max(if delta {30} else {0}) { 60 => 1, 30 => 2, _ => 6 };
         let msg = engine.tick(started);
-        if tick % 2 == 0 {
+        if tick % 2 == 0 && !sessions.replay.load(Ordering::Relaxed) {
             book.update(&app, &library, &engine, hud);
         }
         let recording = rec.active.load(Ordering::Relaxed);
@@ -215,7 +225,10 @@ fn telemetry_loop(app: AppHandle) {
                           f.steering_deg, f.abs_active, f.tc_active);
             for (label, rate) in [(WINDOW, a), ("launcher", b)] {
                 if rate == 60 || (rate == 30 && tick % 2 == 0) {
-                    let ok = app.emit_to(label, "inputs", inputs).is_ok();
+                    let ok = if label=="launcher" && sessions.rate.load(Ordering::Relaxed)>0 {
+                        let timing=engine.lap_reading.map(|r|(r.point.distance,r.number,r.point.lap_time,r.point.sector));
+                        app.emit_to(label,"inputs",(inputs.0,inputs.1,inputs.2,inputs.3,inputs.4,inputs.5,inputs.6,inputs.7,timing)).is_ok()
+                    }else{app.emit_to(label, "inputs", inputs).is_ok()};
                     if recording { rec.sent(label, true, ok); }
                 }
             }
@@ -248,6 +261,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(recorder::Recorder::default())
         .manage(Flags::default())
+        .manage(sessions::Sessions::default())
         .manage(laps::Library::default())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -255,6 +269,7 @@ pub fn run() {
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
+                    if app.state::<sessions::Sessions>().replay.load(Ordering::Relaxed){return;}
                     if key == &debug_key {
                         let _ = app.emit_to("launcher", "debug-toggle", ());
                     } else if key == &edit_key {
@@ -271,7 +286,7 @@ pub fn run() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![laps::session_laps, laps::delta_mode, recorder::record, recorder::debug_status, recorder::save_report, recorder::open_reports, input_rate, get_ui_state, set_edit_mode, set_mock, can_auto_update, export_csv, show_launcher])
+        .invoke_handler(tauri::generate_handler![sessions::sessions, laps::session_laps, laps::delta_mode, recorder::record, recorder::debug_status, recorder::save_report, recorder::open_reports, input_rate, get_ui_state, set_edit_mode, set_mock, can_auto_update, export_csv, show_launcher])
         .setup(move |app| {
             if app.config().plugins.0.contains_key("updater") {
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
@@ -314,6 +329,7 @@ pub fn run() {
                 .menu(&menu)
                 .tooltip("Teremety")
                 .on_menu_event(|app, event| {
+                    if app.state::<sessions::Sessions>().replay.load(Ordering::Relaxed) && event.id().as_ref()=="edit"{return;}
                     let now = ui_state(app);
                     let _ = match event.id().as_ref() {
                         "edit" => apply_edit(app, !now.edit),
@@ -322,6 +338,7 @@ pub fn run() {
                         "mock" => apply_mock(app, !now.mock),
                         "reset" => app.emit_to(WINDOW, "reset-layout", ()),
                         "quit" => {
+                            app.state::<sessions::Sessions>().shutdown();
                             app.exit(0);
                             Ok(())
                         }
@@ -337,6 +354,11 @@ pub fn run() {
             std::thread::Builder::new().name("telemetry".into()).spawn(move || telemetry_loop(handle))?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("failed to start Teremety");
+        .build(tauri::generate_context!())
+        .expect("failed to start Teremety")
+        .run(|app,event|{
+            if matches!(event,tauri::RunEvent::ExitRequested{..}|tauri::RunEvent::Exit) {
+                app.state::<sessions::Sessions>().shutdown();
+            }
+        });
 }

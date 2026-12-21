@@ -2,6 +2,7 @@
 //! No Tauri dependency, so `lmu-diag` and the tests run on their own.
 
 pub mod decode;
+pub mod session;
 pub mod engine;
 pub mod lap;
 pub mod frame;

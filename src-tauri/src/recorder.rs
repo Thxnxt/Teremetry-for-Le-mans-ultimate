@@ -13,7 +13,7 @@ use tauri::{AppHandle, Emitter, Manager};
 pub struct Recorder {
     pub active: AtomicBool,
     pub conflict: AtomicBool,
-    stop: Mutex<Option<mpsc::Sender<()>>>,
+    pub(crate) stop: Mutex<Option<mpsc::Sender<()>>>,
     counts: [AtomicU64; 8],
     pub link: Mutex<String>,
 }
@@ -46,6 +46,7 @@ pub fn debug_status(state: tauri::State<'_, Recorder>) -> Value {
 pub fn record(app: AppHandle, start: bool, delay: u32, seconds: u32) -> Result<(), String> {
     let rec = app.state::<Recorder>();
     let mut guard = rec.stop.lock().unwrap();
+    if start && app.state::<crate::sessions::Sessions>().replay.load(Relaxed) { return Err("Replay active".into()); }
     if !start {
         if let Some(s) = guard.as_ref() {
             let _ = s.send(());

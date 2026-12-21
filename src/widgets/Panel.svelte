@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {tape,player} from "../lib/replay.svelte";
   import LiveDelta from "./LiveDelta.svelte";
   import Inputs from "./Inputs.svelte";
   import type {PanelId} from "../lib/catalog";
@@ -11,7 +12,7 @@
   const rows=$derived(race?.entries.filter(c=>!settings.classOnly || c.class===me?.class)??[]);
   const start=$derived(Math.max(0,Math.min(rows.findIndex(c=>c===me)-3,rows.length-7)));
   const distance=$derived(race ? pitDistance(race,sample):null);
-  const d=$derived(outlook.data);
+  const d=$derived(tape.active?player.row?.service:outlook.data);
   const plan=$derived(d?.plan);
   const num=(n:number|null|undefined,d=1)=>n==null||!Number.isFinite(n)?"—":n.toFixed(d);
 </script>
@@ -74,7 +75,7 @@
 {:else}
   <div class="row gold"><span>{me?.inPits?"IN PIT":"PIT BRAKE"}</span><b>{me?.inPits?"—":distance==null?"Set marker":num(distance,0)+" m"}</b></div>
   <div class="rail"><div style:width={distance==null||me?.inPits?"0%":Math.max(0,100-distance/10)+"%"} style="background:#ffb83e"></div></div>
-  <div class="row">{pit.sequential?"Seq.":"Simul."} · {num(d?.fill)} L <span>~{num(d?.stop.stationary)} s service</span></div>
+  <div class="row">{(tape.active?player.row?.service?.seq:pit.sequential)?"Seq.":"Simul."} · {num(d?.fill)} L <span>~{num(d?.stop.stationary)} s service</span></div>
   <div class="row">Window <span>{plan?.earliest??"—"} → {plan?.recommended??"—"} → {plan?.stops?plan.latest:"—"}</span></div>
   <div class="row gold">Est. <span>{d?.call??"—"}</span></div>
   {#if pit.extended}
