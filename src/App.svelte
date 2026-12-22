@@ -4,7 +4,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import {attachRecorder,debug} from "./lib/recorder.svelte";
   import {probe} from "./lib/profiler";
-  import {attachSessions,scoring,collect,tape} from "./lib/replay.svelte";
+  import {attachSessions,scoring,collect,tape,start as startSession,stop as stopSession} from "./lib/replay.svelte";
   import {sampleTyres,attachTyres} from "./lib/tyres.svelte";
   import Launcher from "./Launcher.svelte";
   import {pit,desk,startStrategy} from "./lib/pit.svelte";
@@ -16,7 +16,7 @@
   import metadata from "../package.json";
   import "./launcher.css";
   import { getVersion } from "@tauri-apps/api/app";
-  import { listen } from "@tauri-apps/api/event";
+  import { listen, emitTo } from "@tauri-apps/api/event";
   import { check, type Update } from "@tauri-apps/plugin-updater";
   import Widget from "./lib/Widget.svelte";
   import { layout, reset, settings, selectProfile, sessionProfile } from "./lib/layout.svelte";
@@ -32,6 +32,23 @@
   const web = !isTauri();
   const launcher = web || getCurrentWindow().label === "launcher";
   let webHud = $state(false);
+  let sessionRec=$state(false);
+  let sessionHint=$state("");
+  let hintTimer:ReturnType<typeof setTimeout>|undefined;
+  let togglePending=false;
+  async function toggleSession(){
+    if(!launcher||togglePending||tape.active||tape.busy)return;
+    togglePending=true;
+    try{
+      if(tape.recording)await stopSession();
+      else await startSession(ui.mock?demo((performance.now()-feed.epoch)/1000,pit.scenario).race:
+        msg.state==="live"?race:null,ui.mock,feed.epoch);
+      if(!tape.recording)await emitTo("overlay","session-hint",tape.message);
+    }finally{togglePending=false}
+  }
+  $effect(()=>{
+    if(!web&&launcher)void emitTo("overlay","session-rec",tape.recording);
+  });
 
   const preview = demo(2);
 
@@ -215,7 +232,14 @@
     const detach=attachRecorder(launcher,()=>ui);
     getVersion().then((version) => (appVersion = version));
     const unlisten = [
-      listen<Packet>("inputs", e=>{if (!ui.mock&&!tape.active){receive(e.payload);if(launcher)collect(e.payload)}}),
+      listen("session-toggle",()=>void toggleSession()),
+      listen<boolean>("session-rec",e=>{if(!launcher)sessionRec=e.payload}),
+      listen<string>("session-hint",e=>{
+        if(launcher)return;
+        clearTimeout(hintTimer);sessionHint=e.payload;
+        hintTimer=setTimeout(()=>sessionHint="",4000);
+      }),
+      listen<Packet>(launcher?"launcher-inputs":"hud-inputs", e=>{if (!ui.mock&&!tape.active){receive(e.payload);if(launcher)collect(e.payload)}}),
       listen<Message>("telemetry", (e) => {
         if(tape.active || ui.mock || e.payload.state==="mock") return;
         msg = e.payload;
@@ -255,6 +279,7 @@
     });
     return () => {
       document.removeEventListener("visibilitychange",visibility);
+      clearTimeout(hintTimer);
       disposeSessions?.();detach();
       unlisten.forEach((p) => p.then((off) => off()));
     };
@@ -287,6 +312,7 @@
   </Launcher>
   {#if comparing}<Compare {history} close={()=>comparing=false}/>{/if}
 {:else}
+  {#if sessionRec||sessionHint}<div class="rec" style="top:48px">{sessionRec?"● REC · Replay":sessionHint}</div>{/if}
   {#if debug.phase}<div class="rec">{debug.phase} · {debug.progress}s</div>{/if}
   {#if web || ui.mock || ui.edit}<div class="track-bg"></div>{/if}
   {#if msg.frame || ui.edit || web}

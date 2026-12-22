@@ -55,6 +55,29 @@ export class AutoSession {
   }
 }
 
+function garage(p:Key,k:Key,r?:Race){
+  return !!r?.rawFlags?.inGarageStall || (k.pit && k.distance<0 && k.point[0]<1 &&
+    (k.flag==="FINISHED" || k.fuel>p.fuel+1) && !p.pit);
+}
+function crossed(p:Key,k:Key,length:number){
+  return k.lap===p.lap+1 && length>0 && p.distance>=length*.8 &&
+    k.distance>=0 && k.distance<=length*.2 && k.t-p.t<=1800;
+}
+// Upgrade derived markers in memory only. Old yellow labels cannot be verified.
+export function reviewLegacy(keys:Key[],session:number,length:number){
+  for(let i=1;i<keys.length;i++){
+    const k=keys[i],p=keys[i-1];
+    if(k.state!=="live"||p.state!=="live")continue;
+    if(garage(p,k)){
+      k.events=k.events.filter(e=>!["Lap Completed","Pit In","Invalid / Cut Track","Overtake"].includes(e));
+      k.events.push("Garage Return");delete k.actual;
+    }else if(session<10){
+      k.events=k.events.map(e=>e==="Overtake"?"Position Improved":e);
+    }
+    if(!crossed(p,k,length))k.events=k.events.filter(e=>e!=="Lap Completed");
+  }
+}
+
 export class Markers {
   private grid=new Map<number,{place:number;pit:boolean;stops:number}>();
   previous:Key|null=null;
@@ -68,11 +91,19 @@ export class Markers {
     this.previous=k;
     if(p?.state!==k.state)k.events.push((p?p.state+" → ":"")+k.state);
     if(!r || !p || p.state!==k.state){this.entry=null;this.duel=null;return}
-    if(k.lap>p.lap) k.events.push("Lap Completed");
+    if(garage(p,k,r)){
+      if(!p.pit)k.events.push("Garage Return");
+      this.entry=null;this.duel=null;return;
+    }
+    const completed=crossed(p,k,r.length);
+    if(completed)k.events.push("Lap Completed");
     if(k.invalid && !p.invalid)k.events.push("Invalid / Cut Track");
     if(k.flag!==p.flag && /YELLOW|FCY|SC/.test(k.flag)) k.events.push(k.flag);
     const me=cars.find(c=>c.id===r.driverId);
-    if(k.position>0 && p.position>k.position && !k.pit && !p.pit && me && !me.inPits &&
+    const improved=k.position>0 && p.position>k.position && !k.pit && !p.pit;
+    const racing=r.session>=10&&r.session<=13;
+    if(improved && !racing)k.events.push("Position Improved");
+    if(improved && racing && me && !me.inPits &&
       old.get(me.id)?.pit===false && old.get(me.id)?.stops===me.pits &&
       cars.some(c=>{
         const before=old.get(c.id);
@@ -83,7 +114,7 @@ export class Markers {
       this.entry=p;k.events.push("Pit In");
       const plan=p.prediction;
       const rival=r.entries?.find(c=>c.id===plan?.target);
-      this.duel=plan && plan.gap!=null && plan.under!=null && rival && !rival.inPits?
+      this.duel=racing && plan && plan.gap!=null && plan.under!=null && rival && !rival.inPits?
         {plan,stops:rival.pits,lap:k.lap}:null;
       k.prediction=p.prediction;
     }
@@ -115,7 +146,7 @@ export class Markers {
         this.duel=null;
       }
     }
-    if(k.lap>p.lap && !k.actual){
+    if(completed && !k.actual){
       k.actual={position:k.position||null};
     }
   }

@@ -82,6 +82,14 @@ fn report(source: &mut dyn Source, buf: &mut [u8], probe: &mut Probe) -> bool {
         s.active_vehicles,
         s.player_idx
     );
+    let phase=s.info.game_phase;
+    let sectors=s.info.sector_flag;
+    let yellow=s.info.yellow_flag_state;
+    println!("flags        : phase={phase} yellow={yellow} sectors={sectors:?}");
+    if let Some(me)=s.cars.iter().find(|c| c.is_player != 0) {
+        let (under,flag,count,garage)=(me.under_yellow,me.flag,me.count_lap_flag,me.in_garage_stall);
+        println!("player flags : underYellow={under} flag={flag} count={count} garage={garage}");
+    }
     let problems = sanity(&s);
     if let Some(p) = s.player {
         let (rpm, max, gear) = (p.engine_rpm, p.engine_max_rpm, p.gear);

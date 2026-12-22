@@ -202,7 +202,19 @@ mod tests {
         s.info.session = 1;
         s.info.sector_flag = [255,1,0];
         let practice = crate::race::read_race(&s,&me);
-        assert_eq!(practice.flag,"LOCAL YELLOW");
+        assert_eq!(practice.flag,"BLUE");
+        me.flag = 0;
+        for session in [1,5,10] {
+            s.info.session = session;
+            s.info.sector_flag = [1,11,1];
+            me.under_yellow = 0;
+            let green = crate::race::read_race(&s,&me);
+            assert_eq!(green.flag, "GREEN");
+            let json = serde_json::to_value(&green).unwrap();
+            assert_eq!(json["rawFlags"]["sectorFlag"], serde_json::json!([1,11,1]));
+            me.under_yellow = 1;
+            assert_eq!(crate::race::read_race(&s,&me).flag, "LOCAL YELLOW");
+        }
         assert_eq!(practice.planned_laps,None);
     }
 

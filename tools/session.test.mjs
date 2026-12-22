@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {traceLaps,AutoSession,locate,Markers,mayStart,writesLive,difference,pack,unpack,extract} from "../src/lib/session.ts";
+import {reviewLegacy,traceLaps,AutoSession,locate,Markers,mayStart,writesLive,difference,pack,unpack,extract} from "../src/lib/session.ts";
 const k=(t,props={})=>({t,lap:1,time:t/1000,state:"live",distance:t/10,events:[],point:[180,4,.2,0,null,0,false,true],flag:"GREEN",position:5,fuel:14,pit:false,...props});
-const race={length:5000,entries:[]};
+const race={session:10,length:5000,entries:[]};
 test("Compact packets and binary seek preserve pedal samples and null clutch",()=>{
  const p=k(0).point;
  assert.deepEqual(unpack(pack(25,p)),p);
@@ -11,7 +11,7 @@ test("Compact packets and binary seek preserve pedal samples and null clutch",()
 test("Connection transitions, yellow, cut, position and lap markers",()=>{
  const m=new Markers();
  m.observe(k(0,{state:"waiting"}),null,null);
- const start=k(500);
+ const start=k(500,{distance:4995});
  m.observe(start,race,105);
  assert.deepEqual(start.events,["waiting → live"]);
  const end=k(1000,{lap:2,invalid:true,position:4,flag:"FULL YELLOW"});
@@ -98,4 +98,29 @@ test("Auto session tolerates transient drops, expires after 20s, splits on resta
    auto.begin({...r,...diff},501);
    assert.equal(auto.ended({...r,...diff},1001),false);
  }
+});
+test("Spa qualifying ranks, valid crossing, garage return and old markers",()=>{
+ const m=new Markers(), r={...race,session:5,length:6981.6};
+ const a=k(180074,{lap:2,distance:6977,position:18});
+ const b=k(180574,{lap:3,distance:27,position:12});
+ m.observe(a,r,147);m.observe(b,r,147);
+ assert.deepEqual(b.events,["Lap Completed","Position Improved"]);
+ const c=k(471648,{lap:5,distance:161,position:1,fuel:68.17,flag:"FINISHED"});
+ const d=k(472148,{lap:6,distance:-12,position:1,fuel:84,pit:true,invalid:true,flag:"FINISHED",point:[0]});
+ m.observe(c,r,147);m.observe(d,r,147);
+ assert.deepEqual(d.events,["Garage Return"]);
+ assert.equal(d.actual,undefined);
+ const legacy=[a,{...b,flag:"LOCAL YELLOW",events:["Lap Completed","Overtake"]},c,
+    {...d,events:["Lap Completed","Invalid / Cut Track","Pit In"]}];
+ reviewLegacy(legacy,5,r.length);
+ assert.deepEqual(legacy[1].events,b.events);
+ assert.equal(legacy[1].flag,"LOCAL YELLOW");
+ assert.deepEqual(legacy[3].events,["Garage Return"]);
+});
+test("raw garage status is distinct from pit service",()=>{
+ const m=new Markers();
+ m.observe(k(0),race,100);
+ const garage=k(500,{lap:2,pit:true,invalid:true});
+ m.observe(garage,{...race,rawFlags:{inGarageStall:1}},100);
+ assert.deepEqual(garage.events,["Garage Return"]);
 });

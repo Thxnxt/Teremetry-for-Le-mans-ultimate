@@ -21,6 +21,8 @@ export interface Entry {
 }
 
 export interface Race {
+  rawFlags?: {gamePhase:number;yellowFlagState:number;sectorFlag:number[];
+    underYellow:number;vehicleFlag:number;countLapFlag:number;lapInvalidated:number|null;inGarageStall:number};
   session: number;
   track: string;
   driverId: number;

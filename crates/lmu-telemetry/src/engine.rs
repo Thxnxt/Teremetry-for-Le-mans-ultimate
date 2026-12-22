@@ -177,7 +177,7 @@ impl Engine {
             self.lap_reading = Some(crate::lap::Reading {
                 number: i32::from(me.total_laps).max(0) + 1,
                 invalid: me.in_pits != 0 || me.in_garage_stall != 0 || player.lap_invalidated != 0
-                    || me.count_lap_flag != 2 || snap.info.game_phase != 5,
+                    || me.count_lap_flag != 2 || !matches!(crate::race::flag(&snap.info, me), "GREEN" | "BLUE"),
                 previous_time: me.last_lap_time,
                 splits: [me.last_sector1, me.last_sector2],
                 current: [me.cur_sector1, me.cur_sector2],
@@ -262,10 +262,10 @@ impl Engine {
         let (litres, capacity) = (p.fuel, p.fuel_capacity);
         let energy = f64::from(p.virtual_energy);
         let lap = me.map_or(p.lap_number, |c| i32::from(c.total_laps).max(0) + 1);
-        let flags = s.info.sector_flag;
-        let dirty = s.info.game_phase != 5 || flags.iter().any(|&v| v as i8 > 0)
-            || p.lap_invalidated != 0 || me.map_or(true, |c| c.in_pits != 0
-                || c.in_garage_stall != 0 || c.under_yellow != 0 || c.count_lap_flag != 2);
+        let dirty = p.lap_invalidated != 0 || me.map_or(true, |c| {
+            !matches!(crate::race::flag(&s.info, c), "GREEN" | "BLUE")
+                || c.in_pits != 0 || c.in_garage_stall != 0 || c.count_lap_flag != 2
+        });
         let has_energy = caps.virtual_energy && (0.0..=1.001).contains(&energy);
         self.fuel.observe(lap, litres, has_energy.then_some(energy), dirty,
             me.map_or(0.0, |c| c.last_lap_time));
@@ -447,7 +447,7 @@ fn dirty_scoring_samples_block_fuel_burn_at_the_line() {
                     "invalid" => s.cars[i].count_lap_flag = 1,
                     "sc" => s.info.game_phase = 6,
                     "yellow" => s.cars[i].under_yellow = 1,
-                    "sector" => s.info.sector_flag = [1,0,0],
+                    "sector" => s.info.sector_flag = [1,11,1],
                     _ => {}
                 }
                 engine.frame(&s, &p);
@@ -458,7 +458,7 @@ fn dirty_scoring_samples_block_fuel_burn_at_the_line() {
             }
             p.fuel -= 3.0;
         }
-        assert_eq!(engine.fuel.count, u32::from(reason == "clean"), "{reason}");
+        assert_eq!(engine.fuel.count, u32::from(matches!(reason, "clean" | "sector")), "{reason}");
     }
 }
 

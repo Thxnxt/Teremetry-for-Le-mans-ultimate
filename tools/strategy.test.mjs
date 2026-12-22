@@ -125,3 +125,10 @@ test('Battle filter holds a scoring spike and reset briefly, then expires and is
   assert.equal(read(4,{...c,class:'Hypercar'}),null);
   assert.equal(read(4,{...c,place:1,gap:0}),4);
 });
+test("session call distinguishes qualifying and practice from incomplete race plans",()=>{
+ for(const [session,call] of [[1,"PRACTICE"],[5,"QUALIFYING"],[9,"WARMUP"],[10,"NO PLAN"]]){
+   const result=compute({...race,session,entries:[me],driverId:1,distance:0,lap:2,length:5000,pace:100},
+     {...f,perLap:null},defaults,1,22);
+   assert.equal(result.call,call);
+ }
+});

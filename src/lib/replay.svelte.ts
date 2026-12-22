@@ -7,7 +7,7 @@ import {demo,demoPoint} from "./demo";
 import {settings} from "./layout.svelte";
 import {pit,laneLoss} from "./pit.svelte";
 import {compute,defaults,BattleFilter} from "./strategy";
-import {AutoSession,traceLaps,sessionKey,Markers,mayStart,pack,locate,unpack,type Row,type Meta,type Key} from "./session";
+import {reviewLegacy,AutoSession,traceLaps,sessionKey,Markers,mayStart,pack,locate,unpack,type Row,type Meta,type Key} from "./session";
 import type {Message,Frame,Race} from "./types";
 import type {Packet} from "./inputs.svelte";
 import type {Lap} from "./laps";
@@ -202,6 +202,10 @@ export async function seek(t:number){
       for(const v of rows)if(!Array.isArray(v.inputs)||!Array.isArray(v.index.point)||
         (v.frame&&(!Array.isArray(v.frame.tyres)||!Array.isArray(v.frame.relative)||!v.frame.fuel||
         !v.frame.tyres.every(x=>Array.isArray(x.tempsC)))) || (v.race&&!Array.isArray(v.race.entries)))throw Error("Invalid session data");
+      for(const v of rows){
+        const reviewed=index[locate(index,v.index.t)];
+        if(reviewed?.t===v.index.t)v.index=reviewed;
+      }
       cache=[...cache.filter(r=>r.index.t>=t-6500&&r.index.t<rows[0].index.t),...rows];
     }catch(e){tape.playing=false;tape.message=String(e);return}
     finally{if(gen===generation)tape.loading=false}
@@ -216,6 +220,16 @@ export async function open(id:string){
     const data=desktop?await cmd<{keys:Key[],meta:Meta}>("open",id):
       {keys:fixtureRows.map(v=>v.index),meta:meta(fixtureRows[0].race!,true,true)};
     tape.active=true;tape.id=id;
+    if(desktop && data.meta.teremetyVersion==="0.5.0-beta.1" && data.meta.source==="LMU_Live"){
+      const first=data.keys.find(k=>k.state==="live");
+      if(first){
+        const chunk=await cmd<Row[]>("read",id,first.t);
+        if(!tape.active||id!==tape.id)return;
+        const session=chunk.find(v=>v.race)?.race?.session;
+        if(session!=null)reviewLegacy(data.keys,session,data.meta.length);
+      }
+    }
+    // Publish the raw array only after legacy markers are ready for Svelte.
     index=data.keys;
     const analysis=await traceLaps(data.meta,index,first=>desktop?
       cmd<number[][]>("trace",id,first):Promise.resolve(fixtureRows.slice(first,first+96).flatMap(r=>r.inputs)));

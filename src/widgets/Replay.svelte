@@ -47,7 +47,7 @@
       <b>{tape.recording?stamp(tape.elapsed/1000):mock?"Demo Mode":race?.track??"Waiting for LMU"}</b>
       <label><input type="checkbox" disabled={!desktop} bind:checked={tape.auto} onchange={e=>localStorage.setItem("sessionAuto",e.currentTarget.checked?"yes":"no")}/>Auto-record when LMU is Live</label>
     </div>
-    <p>Local sessions · 250 MB limit · stops below 512 MiB free</p>
+    <p>Ctrl+Shift+T · Open launcher / Ctrl+Shift+R · Start or stop session<br/>Local sessions · 250 MB limit · stops below 512 MiB free</p>
   </section>
   <section>
     <div class="actions">
@@ -90,6 +90,12 @@
       {/each}
     </div>
     <p>{current?.race?.track??"No scoring"} · L{key?.lap} · {key?.flag} · {key?.state} · {key?.events.join(" / ")}</p>
+    {#if current?.race?.rawFlags}
+      {@const raw=current.race.rawFlags}
+      <p>Phase {raw.gamePhase} · Yellow state {raw.yellowFlagState} · Sectors {Array.isArray(raw.sectorFlag)?raw.sectorFlag.join(" / "):"N/A"} · Under yellow {raw.underYellow} · Car flag {raw.vehicleFlag} · Count {raw.countLapFlag} · Invalid {raw.lapInvalidated??"N/A"}</p>
+    {:else if current?.race && key?.state==="live"}
+      <p>Legacy recording · raw flags unavailable. Recorded yellow flags are unverified.</p>
+    {/if}
   </section>
   {#if current?.frame && current.race}
     <div class="panels">

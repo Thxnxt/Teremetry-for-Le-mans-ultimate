@@ -275,8 +275,8 @@ fn telemetry_loop(app: AppHandle) {
                 if rate == 60 || (rate == 30 && tick % 2 == 0) {
                     let ok = if label=="launcher" && sessions.rate.load(Ordering::Relaxed)>0 {
                         let timing=engine.lap_reading.map(|r|(r.point.distance,r.number,r.point.lap_time,r.point.sector));
-                        app.emit_to(label,"inputs",(inputs.0,inputs.1,inputs.2,inputs.3,inputs.4,inputs.5,inputs.6,inputs.7,timing)).is_ok()
-                    }else{app.emit_to(label, "inputs", inputs).is_ok()};
+                        app.emit_to(label,"launcher-inputs",(inputs.0,inputs.1,inputs.2,inputs.3,inputs.4,inputs.5,inputs.6,inputs.7,timing)).is_ok()
+                    }else{app.emit_to(label, if label=="launcher" {"launcher-inputs"} else {"hud-inputs"}, inputs).is_ok()};
                     if recording { rec.sent(label, true, ok); }
                 }
             }
@@ -302,6 +302,8 @@ fn telemetry_loop(app: AppHandle) {
 }
 
 pub fn run() {
+    let panel_key = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyT);
+    let session_key = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyR);
     let debug_key = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyD);
     let edit_key = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyE);
     let hide_key = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyH);
@@ -317,7 +319,15 @@ pub fn run() {
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
+                    if key == &panel_key {
+                        let _ = switch_panel(app,true);
+                        return;
+                    }
                     if app.state::<sessions::Sessions>().replay.load(Ordering::Relaxed){return;}
+                    if key == &session_key {
+                        let _ = app.emit_to("launcher","session-toggle",());
+                        return;
+                    }
                     if key == &debug_key {
                         let _ = app.emit_to("launcher", "debug-toggle", ());
                     } else if key == &edit_key {
@@ -364,7 +374,7 @@ pub fn run() {
                 }
                 Err(e)=>log(app.handle(),&format!("instance check unavailable: {}",e.kind())),
             }
-            for (key,name,bit) in [(edit_key,"E",1),(hide_key,"H",2),(debug_key,"D",4)] {
+            for (key,name,bit) in [(edit_key,"E",1),(hide_key,"H",2),(debug_key,"D",4),(panel_key,"T",8),(session_key,"R",16)] {
                 if let Err(e) = app.global_shortcut().register(key) {
                     if key == debug_key { app.state::<recorder::Recorder>().conflict.store(true, Ordering::Relaxed); }
                     app.state::<Flags>().conflicts.fetch_or(bit,Ordering::Relaxed);
@@ -379,7 +389,7 @@ pub fn run() {
             let mock = MenuItem::with_id(app, "mock", "Demo data on/off", true, None::<&str>)?;
             let reset = MenuItem::with_id(app, "reset", "Reset layout", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let open = MenuItem::with_id(app, "open", "Open Teremety", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "open", "Open Teremety (Ctrl+Shift+T)", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &edit, &mock, &reset, &quit])?;
             if ui_state(app.handle()).updates_enabled {
                 let updates = MenuItem::with_id(app, "updates", "App updates", true, None::<&str>)?;

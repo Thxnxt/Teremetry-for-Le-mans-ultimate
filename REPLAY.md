@@ -44,3 +44,12 @@ Undercut แสดงผลต่างช่องว่างเมื่อ�
 | Demo 60 Hz inputFormat 2 | 30.507 s | 202,287 | 23.87 |
 
 ใช้ MB ฐานสิบ ขนาดไฟล์จริงขึ้นกับจำนวนรถและลักษณะข้อมูล ตัวอย่าง 60 Hz เป็นการวัดช่วงสั้น 1,831 จุด ยังไม่ใช่เรซสดหนึ่งชั่วโมง
+
+## Beta 2 · Spa validation
+
+- Quit the installed Beta 1 via its tray menu before running the test copy. Keep WebView2Loader.dll beside the portable executable.
+- Ctrl+Shift+T opens the launcher. Ctrl+Shift+R starts or stops session recording. Ctrl+Shift+D still controls performance diagnostics. Check for shortcut conflicts before driving.
+- In Qualifying, start before a flying lap. Record through two clean laps and a return to the garage. Review the session in Replay and compare the recorded raw flags against the in-game display.
+- New frames include race.rawFlags with gamePhase, yellowFlagState, sectorFlag, underYellow, vehicleFlag, countLapFlag, lapInvalidated and inGarageStall. These are scoring snapshots, not a complete record of short transitions.
+- Beta 1 files keep original flags and validity. Replay reclassifies qualifying improvements and identifiable garage resets in memory. No original file or personal best is rewritten.
+- Verify a real local yellow, a full-course caution and a clear lap before publishing. Confirm recorded packet frequency with the HUD active and hidden.

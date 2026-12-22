@@ -197,7 +197,8 @@ export function compute(r:Race,f:Fuel,o:Options,margin:number,lane:number,filter
   const rejoin=me && positive(pace)?forecast(me,rivals,pace,loss):null;
   if(!me || !target || !positive(pace)) filter?.reset();
   const battle=me && target && positive(pace)?duel(me,target,pace,loss,o,filter):null;
-  const call=me?.inPits?"IN PIT":!plan?"NO PLAN":
+  const call=me?.inPits?"IN PIT":r.session>=5&&r.session<=8?"QUALIFYING":
+    r.session===9?"WARMUP":r.session<5?"PRACTICE":!plan?"NO PLAN":
     plan.range+1e-8<r.lap-now!?"LOW "+plan.limited+" · SAVE NOW":
     !plan.feasible?"CHECK RANGE":
     !plan.stops?"STAY OUT":plan.latest<=r.lap?"BOX NOW · "+plan.limited:

@@ -50,6 +50,7 @@
       {#if tape.recording}<strong style="color:#ff7979">● REC</strong>{/if}
       <span class="link" class:online={msg.frame}><i></i>{ui.mock?"Mock · Connected to LMU":msg.state==="live"?"LMU connected":msg.state==="waiting"?"Waiting for LMU":msg.state}</span>
       <span class="version">v{version}</span>
+      {#if !web&&tape.message&&!tape.recording&&page!=="Replay"}<small role="status">{tape.message}</small>{/if}
       {@render updates()}
       <button disabled={tape.recording||tape.busy} class:chosen={ui.mock} onclick={toggle}><Play size={14}/> Demo Mode</button>
       <button class="primary" onclick={edit}><Move size={15}/> Edit Layout Mode</button>
@@ -60,8 +61,8 @@
         <div role="alert" style="padding:12px;background:#352819;color:#ffcd82;border-left:3px solid #ffb855">
           {#if ui.duplicate}<strong>Another Teremety instance is running. Quit the extra copy from the tray, then restart.</strong>{/if}
           {#if ui.conflicts}
-            <div>Hotkeys unavailable · {["E","H","D"].filter((_,i)=>(ui.conflicts??0)&(1<<i)).map(k=>"Ctrl+Shift+"+k).join(", ")}.
-            Check shortcut conflicts. Use Edit Layout Mode, Show HUD, the tray launcher or Diagnostics → Start Recording.</div>
+            <div>Hotkeys unavailable · {["E","H","D","T","R"].filter((_,i)=>(ui.conflicts??0)&(1<<i)).map(k=>"Ctrl+Shift+"+k).join(", ")}.
+            Check shortcut conflicts. Use Edit Layout Mode, Show HUD, the tray launcher, Replay or Diagnostics → Start Recording.</div>
           {/if}
         </div>
       {/if}
@@ -152,6 +153,10 @@
           <div>Link <b>{msg.state}</b></div><div>Scored cars <b>{race?.entries.length??0}</b></div>
           <div>Session time <b>{race?.elapsed.toFixed(1)??"—"} s</b></div>
           <div>Tyre readings <b>{msg.frame?.tyres.length??0}</b></div>
+          {#if race?.rawFlags}
+            {@const raw=race.rawFlags}
+            <p>{race.flag} · Phase {raw.gamePhase} · Yellow state {raw.yellowFlagState} · Sectors {raw.sectorFlag.join(" / ")} · Under yellow {raw.underYellow} · Vehicle flag {raw.vehicleFlag}</p>
+          {/if}
           <div>Updater <b>{ui.updates_enabled?"Configured":"Preview / unsigned"}</b></div>
           <p>{settings.error}</p>
         </section>

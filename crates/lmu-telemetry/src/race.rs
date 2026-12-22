@@ -33,7 +33,21 @@ pub struct Contact {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RawFlags {
+    game_phase: u8,
+    yellow_flag_state: u8,
+    sector_flag: [u8; 3],
+    under_yellow: u8,
+    vehicle_flag: u8,
+    count_lap_flag: u8,
+    lap_invalidated: Option<u8>,
+    in_garage_stall: u8,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Race {
+    pub raw_flags: RawFlags,
     pub session: i32,
     pub track: String,
     pub driver_id: i32,
@@ -60,8 +74,9 @@ fn pace(value: f64) -> Option<f64> {
     (10.0..3600.0).contains(&value).then_some(value)
 }
 
-fn flag(info: &LMUScoringInfo, me: &LMUVehicleScoring) -> &'static str {
-    let local = info.sector_flag;
+pub(crate) fn flag(info: &LMUScoringInfo, me: &LMUVehicleScoring) -> &'static str {
+    // Sector codes are not booleans. Preserve the raw bytes for diagnostics.
+    // Only an explicit per-car warning or a full-course phase identifies yellow.
     match info.game_phase {
         1 => "RECON",
         2 => "GRID",
@@ -71,7 +86,7 @@ fn flag(info: &LMUScoringInfo, me: &LMUVehicleScoring) -> &'static str {
         7 => "STOPPED",
         8 => "FINISHED",
         9 => "PAUSED",
-        5 if me.under_yellow == 1 || local.iter().any(|&v| (v as i8) > 0) => "LOCAL YELLOW",
+        5 if me.under_yellow == 1 => "LOCAL YELLOW",
         5 if me.flag == 6 => "BLUE",
         5 => "GREEN",
         _ => "WAITING",
@@ -249,6 +264,16 @@ fn build_race(s: &Snapshot, me: &LMUVehicleScoring, leader: Option<&LMUVehicleSc
     }
     entries.sort_by_key(|c| c.place);
     Race {
+        raw_flags: RawFlags {
+            game_phase: info.game_phase,
+            yellow_flag_state: info.yellow_flag_state,
+            sector_flag: info.sector_flag,
+            under_yellow: me.under_yellow,
+            vehicle_flag: me.flag,
+            count_lap_flag: me.count_lap_flag,
+            lap_invalidated: s.player.map(|p| p.lap_invalidated),
+            in_garage_stall: me.in_garage_stall,
+        },
         session: info.session,
         track: text(&info.track_name),
         driver_id: me.id,

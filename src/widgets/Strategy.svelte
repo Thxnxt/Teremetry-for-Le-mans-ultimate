@@ -65,7 +65,7 @@
           </div>
         {/if}
       {:else}
-        <p>Waiting for clean laps, race limit and scoring. Manual fill is used for pit estimates.</p>
+        <p>{d.r.session<10?"Race plans are available in Race sessions.":"Waiting for clean laps, race limit and scoring."} Manual fill is used for pit estimates.</p>
       {/if}
     </section>
   {:else}
