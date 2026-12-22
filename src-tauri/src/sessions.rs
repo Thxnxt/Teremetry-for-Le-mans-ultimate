@@ -240,7 +240,11 @@ fn handle(app: AppHandle, op: String, id: String, data: Value) -> Result<Value, 
                 let mut wheels = vec![];
                 for i in start..idx.keys.len().min(start.saturating_add(128)) {
                     let mut row = idx.read(file,i)?;
-                    wheels.push(row["frame"].get_mut("tyres").map(Value::take).unwrap_or(Value::Null));
+                    let tyres = row["frame"].get_mut("tyres").map(Value::take).unwrap_or(Value::Null);
+                    wheels.push(json!({
+                        "tyres": tyres,
+                        "stall": row["race"]["rawFlags"]["inGarageStall"],
+                    }));
                 }
                 return Ok(Value::Array(wheels))
             }

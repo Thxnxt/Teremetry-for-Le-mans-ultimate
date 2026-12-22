@@ -55,9 +55,17 @@ export class AutoSession {
   }
 }
 
-function garage(p:Key,k:Key,r?:Race){
-  return !!r?.rawFlags?.inGarageStall || (k.pit && k.distance<0 && k.point[0]<1 &&
-    (k.flag==="FINISHED" || k.fuel>p.fuel+1) && !p.pit);
+function legacyGarage(p:Key,k:Key){
+  return k.pit && k.distance<0 && k.point[0]<1 &&
+    (k.flag==="FINISHED" || k.fuel>p.fuel+1) && !p.pit;
+}
+
+export function markGarageReturn(p:Key|undefined,k:Key,previousStall:number|null|undefined,stall:number|null|undefined){
+  if(!p || p.state!==k.state || previousStall!==0 || stall!==1)return;
+  k.events=k.events.filter(e=>!["Lap Completed","Pit In","Invalid / Cut Track","Overtake","Garage Return"].includes(e));
+  k.events.push("Garage Return");
+  delete k.actual;
+  delete k.diff;
 }
 function crossed(p:Key,k:Key,length:number){
   return k.lap===p.lap+1 && length>0 && p.distance>=length*.8 &&
@@ -68,7 +76,7 @@ export function reviewLegacy(keys:Key[],session:number,length:number){
   for(let i=1;i<keys.length;i++){
     const k=keys[i],p=keys[i-1];
     if(k.state!=="live"||p.state!=="live")continue;
-    if(garage(p,k)){
+    if(legacyGarage(p,k)){
       k.events=k.events.filter(e=>!["Lap Completed","Pit In","Invalid / Cut Track","Overtake"].includes(e));
       k.events.push("Garage Return");delete k.actual;
     }else if(session<10){
@@ -81,6 +89,7 @@ export function reviewLegacy(keys:Key[],session:number,length:number){
 export class Markers {
   private grid=new Map<number,{place:number;pit:boolean;stops:number}>();
   previous:Key|null=null;
+  private previousStall:number|undefined;
   entry:Key|null=null;
   duel:{plan:Forecast;stops:number;lap:number}|null=null;
   observe(k:Key,r:Race|null,pace:number|null){
@@ -89,10 +98,14 @@ export class Markers {
     this.grid=new Map(cars.map(c=>[c.id,{place:c.place,pit:c.inPits,stops:c.pits}]));
     const p=this.previous;
     this.previous=k;
+    const previousStall=this.previousStall;
+    const stall=r?.rawFlags?.inGarageStall;
+    this.previousStall=stall;
     if(p?.state!==k.state)k.events.push((p?p.state+" → ":"")+k.state);
     if(!r || !p || p.state!==k.state){this.entry=null;this.duel=null;return}
-    if(garage(p,k,r)){
-      if(!p.pit)k.events.push("Garage Return");
+    if(stall===1 || (stall==null && legacyGarage(p,k))){
+      if(stall===1)markGarageReturn(p,k,previousStall,stall);
+      else k.events.push("Garage Return");
       this.entry=null;this.duel=null;return;
     }
     const completed=crossed(p,k,r.length);

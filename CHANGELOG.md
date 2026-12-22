@@ -1,11 +1,12 @@
 # Teremety
 
-## 0.5.0-beta.2 (local test)
+## 0.5.0-beta.2
 
 - Use the player yellow indicator and full-course phase for cautions. Record raw scoring flags in new sessions for verification.
 - Separate HUD and launcher input event names. Add Ctrl+Shift+T for the launcher and Ctrl+Shift+R for session recording.
 - Distinguish qualifying improvements, garage resets and race overtakes. Review beta.1 markers in memory without changing saved flags.
 - Label practice, qualifying and warmup separately from race planning.
+- Detect the garage stall transition after pit entry. Show separate Pit In and Garage Return markers in existing Beta 2 recordings without rewriting the files.
 
 ## 0.5.0-beta.1
 

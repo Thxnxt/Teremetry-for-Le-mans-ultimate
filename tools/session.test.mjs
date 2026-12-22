@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {reviewLegacy,traceLaps,AutoSession,locate,Markers,mayStart,writesLive,difference,pack,unpack,extract} from "../src/lib/session.ts";
+import {markGarageReturn,reviewLegacy,traceLaps,AutoSession,locate,Markers,mayStart,writesLive,difference,pack,unpack,extract} from "../src/lib/session.ts";
 const k=(t,props={})=>({t,lap:1,time:t/1000,state:"live",distance:t/10,events:[],point:[180,4,.2,0,null,0,false,true],flag:"GREEN",position:5,fuel:14,pit:false,...props});
 const race={session:10,length:5000,entries:[]};
 test("Compact packets and binary seek preserve pedal samples and null clutch",()=>{
@@ -117,10 +117,35 @@ test("Spa qualifying ranks, valid crossing, garage return and old markers",()=>{
  assert.equal(legacy[1].flag,"LOCAL YELLOW");
  assert.deepEqual(legacy[3].events,["Garage Return"]);
 });
-test("raw garage status is distinct from pit service",()=>{
+const stallRace = inGarageStall => ({...race,rawFlags:{inGarageStall}});
+
+test("entering a garage stall after Pit In emits both events once",()=>{
  const m=new Markers();
- m.observe(k(0),race,100);
- const garage=k(500,{lap:2,pit:true,invalid:true});
- m.observe(garage,{...race,rawFlags:{inGarageStall:1}},100);
+ m.observe(k(0),stallRace(0),100);
+ const pit=k(500,{pit:true});
+ m.observe(pit,stallRace(0),100);
+ const garage=k(1000,{pit:true});
+ m.observe(garage,stallRace(1),100);
+ const parked=k(1500,{pit:true});
+ m.observe(parked,stallRace(1),100);
+ assert.deepEqual([pit.events,garage.events,parked.events],[["Pit In"],["Garage Return"],[]]);
+});
+
+test("direct garage warp suppresses pit entry and lap completion",()=>{
+ const m=new Markers();
+ m.observe(k(0,{distance:4995}),stallRace(0),100);
+ const garage=k(500,{lap:2,distance:5,pit:true,invalid:true});
+ m.observe(garage,stallRace(1),100);
  assert.deepEqual(garage.events,["Garage Return"]);
+ markGarageReturn(k(0),garage,0,1);
+ assert.deepEqual(garage.events,["Garage Return"]);
+});
+
+test("recording starts inside a garage stall without a return event",()=>{
+ const m=new Markers();
+ const parked=k(0,{pit:true});
+ const stillParked=k(500,{pit:true});
+ m.observe(parked,stallRace(1),100);
+ m.observe(stillParked,stallRace(1),100);
+ assert.deepEqual([parked.events,stillParked.events],[["live"],[]]);
 });

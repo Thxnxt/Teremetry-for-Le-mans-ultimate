@@ -7,7 +7,7 @@ import {demo,demoPoint} from "./demo";
 import {settings} from "./layout.svelte";
 import {pit,laneLoss} from "./pit.svelte";
 import {compute,defaults,BattleFilter} from "./strategy";
-import {reviewLegacy,AutoSession,traceLaps,sessionKey,Markers,mayStart,pack,locate,unpack,type Row,type Meta,type Key} from "./session";
+import {markGarageReturn,reviewLegacy,AutoSession,traceLaps,sessionKey,Markers,mayStart,pack,locate,unpack,type Row,type Meta,type Key} from "./session";
 import type {Message,Frame,Race} from "./types";
 import type {Packet} from "./inputs.svelte";
 import type {Lap} from "./laps";
@@ -229,21 +229,26 @@ export async function open(id:string){
         if(session!=null)reviewLegacy(data.keys,session,data.meta.length);
       }
     }
-    // Publish the raw array only after legacy markers are ready for Svelte.
-    index=data.keys;
-    const analysis=await traceLaps(data.meta,index,first=>desktop?
+    const keys=data.keys;
+    const analysis=await traceLaps(data.meta,keys,first=>desktop?
       cmd<number[][]>("trace",id,first):Promise.resolve(fixtureRows.slice(first,first+96).flatMap(r=>r.inputs)));
     if(!tape.active||id!==tape.id)return;
     const tyreBook=new TyreHistory();
-    for(let first=0;first<index.length;first+=128){
-      const wheels=desktop?await cmd<(Tyre[]|null)[]>("tyres",id,first):
-        fixtureRows.slice(first,first+128).map(v=>v.frame?.tyres??null);
+    let previousStall:number|null=null;
+    for(let first=0;first<keys.length;first+=128){
+      const samples=desktop?await cmd<{tyres:Tyre[]|null;stall:number|null}[]>("tyres",id,first):
+        fixtureRows.slice(first,first+128).map(v=>({tyres:v.frame?.tyres??null,stall:null}));
       if(!tape.active||id!==tape.id)return;
-      wheels.forEach((w,i)=>{
-        const sample=replaySample(index[first+i],w,data.meta.length);
+      samples.forEach(({tyres,stall},i)=>{
+        const offset=first+i;
+        markGarageReturn(keys[offset-1],keys[offset],previousStall,stall);
+        previousStall=stall;
+        const sample=replaySample(keys[offset],tyres,data.meta.length);
         if(sample)tyreBook.add(sample);
       });
     }
+    // Publish the index after deriving markers from older recordings.
+    index=keys;
     setReplay(tyreBook);
     laps=analysis;
     await seek(index[0].t);
